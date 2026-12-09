@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	tv "altscreen.io/mosaic"
 )
@@ -376,3 +377,18 @@ func shortName(name string) string {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+// sentence turns an error into a sentence: capitalised, with a full stop.
+func sentence(err error) string {
+	s := strings.TrimSpace(err.Error())
+	if s == "" {
+		return ""
+	}
+	r := []rune(s)
+	r[0] = unicode.ToUpper(r[0])
+	s = string(r)
+	if !strings.HasSuffix(s, ".") {
+		s += "."
+	}
+	return s
+}

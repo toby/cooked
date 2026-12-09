@@ -312,6 +312,22 @@ func TestClientAgainstFakeServer(t *testing.T) {
 	}
 }
 
+func TestUnreachableIsFriendly(t *testing.T) {
+	c := New()
+	c.Yahoo = "http://127.0.0.1:1" // nothing listens on port 1
+	_, err := c.Spark(context.Background(), []string{"AAPL"})
+	var u *Unreachable
+	if !errors.As(err, &u) {
+		t.Fatalf("err %T %v", err, err)
+	}
+	if err.Error() != "can't reach 127.0.0.1:1" {
+		t.Fatalf("message %q", err.Error())
+	}
+	if Source("query1.finance.yahoo.com") != "Yahoo Finance" || Source("api.nasdaq.com") != "Nasdaq" {
+		t.Fatal("sources misnamed")
+	}
+}
+
 func TestPublisherFromLink(t *testing.T) {
 	cases := map[string]string{
 		"https://www.usatoday.com/story/x":    "USA Today",

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"time"
 
 	tv "altscreen.io/mosaic"
@@ -106,6 +107,10 @@ func pctAbs(p float64) string {
 // clock says where the market is and when that changes.
 func (v *headerView) clock() []span {
 	d, th := v.d, v.d.th
+	var u *feed.Unreachable
+	if errors.As(d.quoteErr, &u) {
+		return []span{{th.G.Shut + " ", th.Down}, {"offline", th.Down.WithTextAttr(tv.AttrBold)}}
+	}
 	h, ok := d.marketHours()
 	if !ok {
 		if d.busy() {
@@ -205,7 +210,7 @@ func (v *footerView) Draw() {
 			right = []span{{spinner[i] + " fetching", th.Muted}}
 		}
 	case d.quoteErr != nil:
-		right = []span{{"quotes stale: " + d.quoteErr.Error(), th.Down}}
+		right = []span{{sentence(d.quoteErr) + " Trying again shortly.", th.Down}}
 	case !d.lastQuotes.IsZero():
 		right = []span{{"updated " + agoLong(d.lastQuotes, d.now()), th.Faint}}
 	}

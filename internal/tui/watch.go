@@ -165,7 +165,9 @@ func (v *watchView) drawRow(sym string, selected bool, y, w int) {
 		msg := "waiting"
 		if e, seen := d.series[seriesKey(sym, feed.Ranges[0])]; seen && e.err != nil {
 			msg = "no data"
-		} else if d.quoteErr == nil && !d.lastQuotes.IsZero() && !d.inflight["quotes"] {
+		} else if d.quoteErr != nil {
+			msg = "no quote"
+		} else if !d.lastQuotes.IsZero() && !d.inflight["quotes"] {
 			msg = "not found"
 		}
 		textRight(v, px, y, msg, th.Faint, right)

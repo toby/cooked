@@ -93,7 +93,7 @@ func (v *detailView) Draw() {
 	if !haveQ {
 		msg := "Fetching " + sym + "."
 		if e, ok := d.currentSeries(); ok && e.err != nil {
-			msg = "Couldn't get " + sym + ": " + e.err.Error()
+			msg = "Couldn't get " + sym + ": " + e.err.Error() + ". Trying again shortly."
 		}
 		for i, l := range wrap(msg, cw) {
 			text(v, x0, 2+i, l, th.Muted, cw)
@@ -188,7 +188,7 @@ func (v *detailView) Draw() {
 		case haveS && (len(e.s.Bars) > 0 || len(e.s.Extended) > 0):
 			v.drawChartArea(e.s, x0, y, cw, chartH, volH)
 		case haveS && e.err != nil:
-			for i, l := range wrap("No chart: "+e.err.Error(), cw) {
+			for i, l := range wrap("No chart: "+e.err.Error()+".", cw) {
 				text(v, x0, y+chartH/2+i, l, th.Down, cw)
 			}
 		default:

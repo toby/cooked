@@ -216,7 +216,7 @@ func (v *newsView) Draw() {
 		text(v, 2, 2, "Fetching headlines.", th.Faint, w-4)
 		return
 	case ok && e.err != nil && len(e.arts) == 0:
-		text(v, 2, 2, "No news right now: "+e.err.Error(), th.Down, w-4)
+		text(v, 2, 2, "No news right now: "+e.err.Error()+".", th.Down, w-4)
 		return
 	case ok && len(e.arts) == 0:
 		text(v, 2, 2, "Nothing new about "+sym+".", th.Muted, w-4)

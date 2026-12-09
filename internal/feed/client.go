@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -52,7 +53,37 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string {
-	return fmt.Sprintf("%s answered %d", hostOf(e.URL), e.Code)
+	return fmt.Sprintf("%s answered %d", Source(hostOf(e.URL)), e.Code)
+}
+
+// Unreachable is a source that could not be reached at all: no network, a
+// name that would not resolve, a connection refused or timed out.
+type Unreachable struct {
+	Host    string
+	Timeout bool
+	Err     error
+}
+
+func (e *Unreachable) Error() string {
+	if e.Timeout {
+		return Source(e.Host) + " took too long to answer"
+	}
+	return "can't reach " + Source(e.Host)
+}
+
+func (e *Unreachable) Unwrap() error { return e.Err }
+
+// Source names a host the way a person would.
+func Source(host string) string {
+	switch {
+	case strings.HasSuffix(host, "yahoo.com"):
+		return "Yahoo Finance"
+	case strings.HasSuffix(host, "nasdaq.com"):
+		return "Nasdaq"
+	case strings.HasSuffix(host, "dowjones.io"), strings.HasSuffix(host, "marketwatch.com"):
+		return "MarketWatch"
+	}
+	return host
 }
 
 // get fetches a URL and returns its body. A 429 cools the host down for a
@@ -63,7 +94,7 @@ func (c *Client) get(ctx context.Context, raw string) ([]byte, error) {
 	until := c.coolUntil[host]
 	c.mu.Unlock()
 	if time.Now().Before(until) {
-		return nil, fmt.Errorf("%s: %w", host, ErrRateLimited)
+		return nil, fmt.Errorf("%s: %w", Source(host), ErrRateLimited)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
@@ -74,7 +105,11 @@ func (c *Client) get(ctx context.Context, raw string) ([]byte, error) {
 	req.Header.Set("Accept", "application/json, application/xml;q=0.9, */*;q=0.8")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, err
+		if ctx.Err() == context.Canceled {
+			return nil, err
+		}
+		var ne net.Error
+		return nil, &Unreachable{Host: host, Timeout: errors.As(err, &ne) && ne.Timeout(), Err: err}
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
@@ -86,7 +121,7 @@ func (c *Client) get(ctx context.Context, raw string) ([]byte, error) {
 		c.mu.Lock()
 		c.coolUntil[host] = time.Now().Add(30 * time.Second)
 		c.mu.Unlock()
-		return nil, fmt.Errorf("%s: %w", host, ErrRateLimited)
+		return nil, fmt.Errorf("%s: %w", Source(host), ErrRateLimited)
 	case resp.StatusCode != http.StatusOK:
 		return nil, &StatusError{Code: resp.StatusCode, URL: raw}
 	}
