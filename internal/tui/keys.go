@@ -275,7 +275,7 @@ func (d *Desk) marketBindings() []binding {
 			}
 		}, ok: func() bool { _, ok := d.market.selectedMover(); return ok }},
 		{keys: []string{"o"}, title: "Open it in a browser", run: d.market.open, ok: d.market.hasSelection},
-		{keys: []string{"esc"}, run: func() { d.go_(screenDesk) }},
+		{keys: []string{"esc"}, run: func() { d.goTo(screenDesk) }},
 	}
 }
 
@@ -298,12 +298,12 @@ func (d *Desk) wireBindings() []binding {
 				d.peekAt(a.Symbols[0])
 			}
 		}, ok: func() bool { return has() && len(cur().Symbols) > 0 }},
-		{keys: []string{"esc"}, run: func() { d.go_(screenDesk) }},
+		{keys: []string{"esc"}, run: func() { d.goTo(screenDesk) }},
 	}
 }
 
-// go_ switches screens.
-func (d *Desk) go_(s screen) {
+// goTo switches screens.
+func (d *Desk) goTo(s screen) {
 	d.screen = s
 	d.ensure(true)
 }
@@ -311,10 +311,10 @@ func (d *Desk) go_(s screen) {
 // toggle goes to a screen, or back to the desk from it.
 func (d *Desk) toggle(s screen) {
 	if d.screen == s {
-		d.go_(screenDesk)
+		d.goTo(screenDesk)
 		return
 	}
-	d.go_(s)
+	d.goTo(s)
 }
 
 func (d *Desk) nextZone() {

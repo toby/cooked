@@ -188,7 +188,7 @@ func (v *headerView) HandleEvent(ev tv.Event) bool {
 	m, _ := tv.MouseEventData(ev)
 	for i, r := range v.tabs {
 		if r.Contains(m.Where) {
-			v.d.go_(screen(i))
+			v.d.goTo(screen(i))
 			v.d.refresh()
 			return true
 		}
