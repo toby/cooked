@@ -183,7 +183,7 @@ func (v *marketView) Draw() {
 			if d.mkt.col != 3 {
 				sel = -1
 			}
-			v.storyHits = d.drawStories(v, x0-1, y+1, storyW+1, h-y-1, arts, stories, max(sel, 0), &v.storyTop, d.mkt.col == 3)
+			v.storyHits = d.drawStories(v, x0-1, y+1, storyW+1, h-y-1, arts, stories, max(sel, 0), &v.storyTop, d.mkt.col == 3, false)
 		case d.mkt.storiesErr != nil:
 			text(v, x0, y+1, "No stories: "+d.mkt.storiesErr.Error(), th.Down, storyW)
 		default:

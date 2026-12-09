@@ -121,7 +121,7 @@ func (d *Desk) layoutStories(arts []feed.Article, width int, tickers bool) []sto
 
 // drawStories draws a list of laid-out stories from the one at *top, keeping
 // sel in view, and returns where each visible story landed.
-func (d *Desk) drawStories(w tv.TextCellWriter, x, y, width, height int, arts []feed.Article, stories []story, sel int, top *int, focused bool) []tv.Rect {
+func (d *Desk) drawStories(w tv.TextCellWriter, x, y, width, height int, arts []feed.Article, stories []story, sel int, top *int, focused, dots bool) []tv.Rect {
 	th := d.th
 	if len(stories) == 0 || height <= 0 {
 		return nil
@@ -158,9 +158,15 @@ func (d *Desk) drawStories(w tv.TextCellWriter, x, y, width, height int, arts []
 				w.SetCell(x, row, th.G.Bar, th.Accent)
 			}
 			if j == 0 {
-				textRight(w, x+1, row, ago(a.Time, now), th.Faint, 4)
-				if d.fresh(a) {
-					w.SetCell(x+5, row, "•", th.AccentStrong)
+				when := ago(a.Time, now)
+				textRight(w, x+1, row, when, th.Faint, 4)
+				if dots && d.fresh(a) {
+					// New since you looked: a dot ahead of the time.
+					dx := x + 4 - tv.MeasureText(when)
+					if dx <= x {
+						dx = x + 5
+					}
+					w.SetCell(dx, row, "•", th.AccentStrong)
 				}
 			}
 			if on {
@@ -235,7 +241,7 @@ func (v *newsView) Draw() {
 	}
 	stories := d.layoutStories(e.arts, w-8, false)
 	d.newsSel = max(0, min(d.newsSel, len(stories)-1))
-	v.hits = d.drawStories(v, 1, 1, w-2, h-1, e.arts, stories, d.newsSel, &v.top, d.zone == zoneNews)
+	v.hits = d.drawStories(v, 1, 1, w-2, h-1, e.arts, stories, d.newsSel, &v.top, d.zone == zoneNews, true)
 	v.forget()
 	for _, r := range v.hits {
 		v.clickable(r)
@@ -326,7 +332,7 @@ func (v *wireView) Draw() {
 	}
 	stories := d.layoutStories(arts, listW-8, true)
 	d.wireSel = max(0, min(d.wireSel, len(arts)-1))
-	v.hits = d.drawStories(v, 1, 2, listW, h-2, arts, stories, d.wireSel, &v.top, true)
+	v.hits = d.drawStories(v, 1, 2, listW, h-2, arts, stories, d.wireSel, &v.top, true, true)
 	v.forget()
 	for _, r := range v.hits {
 		v.clickable(r)
