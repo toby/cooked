@@ -194,6 +194,12 @@ func (d *Desk) applyQuotes(got map[string]feed.Quote, err error) {
 		}
 		return
 	}
+	selected := d.symbol()
+	defer func() {
+		if d.peek == "" {
+			d.resel(selected) // a sorted list may have reordered under it
+		}
+	}()
 	for sym, q := range got {
 		if old, ok := d.quotes[sym]; ok && old.Price != 0 && q.Price != old.Price {
 			d.flashes[sym] = flash{up: q.Price > old.Price, at: now}
@@ -231,10 +237,15 @@ func (d *Desk) fetchNews(sym string) {
 	d.job("news:"+sym, func(ctx context.Context) func() {
 		arts, err := d.feed.Headlines(ctx, []string{sym})
 		return func() {
-			e := d.news[sym]
+			e, before := d.news[sym]
 			e.fetched, e.err = d.now(), err
 			if err == nil {
 				e.arts = arts
+				if !before {
+					// What was there when cooked started is not news to
+					// anyone; only what arrives while it runs gets a dot.
+					d.markSeen(arts)
+				}
 			}
 			d.news[sym] = e
 		}
@@ -281,6 +292,44 @@ func (d *Desk) fetchWire() {
 		}
 		d.fetchNews(sym)
 		out++
+	}
+}
+
+// storyKey identifies a story across sources.
+func storyKey(a feed.Article) string {
+	if a.ID != "" {
+		return a.ID
+	}
+	return strings.ToLower(a.Title)
+}
+
+// markSeen notes stories as looked at.
+func (d *Desk) markSeen(arts []feed.Article) {
+	for _, a := range arts {
+		d.seen[storyKey(a)] = true
+	}
+}
+
+// fresh reports whether a story arrived since cooked started and has not
+// been looked at.
+func (d *Desk) fresh(a feed.Article) bool { return !d.seen[storyKey(a)] }
+
+// freshFor counts sym's stories not looked at yet.
+func (d *Desk) freshFor(sym string) int {
+	n := 0
+	for _, a := range d.news[sym].arts {
+		if d.fresh(a) {
+			n++
+		}
+	}
+	return n
+}
+
+// leave marks the stories of the symbol being left as seen: they were on
+// screen while it was selected.
+func (d *Desk) leave(sym string) {
+	if sym != "" {
+		d.markSeen(d.news[sym].arts)
 	}
 }
 

@@ -34,7 +34,8 @@ type State struct {
 	Positions map[string]Position `json:"positions,omitempty"`
 	Alerts    []Alert             `json:"alerts,omitempty"`
 	Range     string              `json:"range,omitempty"` // chart range label, e.g. "1D"
-	Chart     string              `json:"chart,omitempty"` // area, line or candles
+	Chart     string              `json:"chart,omitempty"` // area, line, bars or candles
+	Sort      string              `json:"sort,omitempty"`  // how the watchlist is ordered
 }
 
 // Store reads and writes State at one path.

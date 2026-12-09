@@ -49,8 +49,12 @@ func (v *watchView) Draw() {
 	if d.zone == zoneWatch && d.screen == screenDesk {
 		label = th.AccentStrong
 	}
-	text(v, 2, 0, tracked("WATCHLIST"), label, cw-2)
-	textRight(v, 0, 0, itoa(len(d.st.Watchlist)), th.Faint, cw-2)
+	n := text(v, 2, 0, tracked("WATCHLIST"), label, cw-2)
+	count := itoa(len(d.st.Watchlist))
+	if d.sort != sortMine && cw-4-n-len(count) > tv.MeasureText(sortNames[d.sort])+4 {
+		text(v, 2+n+3, 0, sortNames[d.sort], th.Faint, cw-n-5)
+	}
+	textRight(v, 0, 0, count, th.Faint, cw-2)
 
 	foot := 0
 	hold := d.holdings()
@@ -59,7 +63,7 @@ func (v *watchView) Draw() {
 	}
 	v.listY = 2
 	v.listH = h - v.listY - foot
-	syms := d.st.Watchlist
+	syms := d.list()
 	if len(syms) == 0 {
 		v.rowH = 1
 		lines := wrap("Nothing on the stove yet. Press / to find a symbol to watch.", cw-4)
@@ -154,9 +158,13 @@ func (v *watchView) drawRow(sym string, selected bool, y, w int) {
 	}
 	left := 12
 	text(v, 2, y, sym, symAttr, left)
-	_, held := d.st.Positions[sym]
-	if held {
-		v.SetCell(2+min(tv.MeasureText(sym), left-1)+1, y, "•", th.Info)
+	mx := 2 + min(tv.MeasureText(sym), left-1) + 1
+	if _, held := d.st.Positions[sym]; held {
+		v.SetCell(mx, y, "◆", th.Info) // you hold some
+		mx += 2
+	}
+	if d.freshFor(sym) > 0 && mx < 2+left {
+		v.SetCell(mx, y, "•", th.AccentStrong) // news since you looked
 	}
 
 	right := 10
@@ -272,7 +280,7 @@ func (v *watchView) HandleEvent(ev tv.Event) bool {
 			return true
 		}
 		i := d.top + (m.Where.Y-v.listY)/v.rowH
-		if i < len(d.st.Watchlist) {
+		if i < len(d.list()) {
 			d.selectIndex(i)
 			d.zone = zoneWatch
 			if m.EventFlags&tv.MeDoubleClick != 0 && d.narrow {

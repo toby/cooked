@@ -99,6 +99,40 @@ func TestAddRemoveUndoMove(t *testing.T) {
 	}
 }
 
+func TestSortKeepsTheSelection(t *testing.T) {
+	d, _ := testDesk(t, "AAA", "BBB", "CCC")
+	d.quotes = map[string]feed.Quote{
+		"AAA": {Symbol: "AAA", Price: 99, PrevClose: 100},
+		"BBB": {Symbol: "BBB", Price: 110, PrevClose: 100},
+		"CCC": {Symbol: "CCC", Price: 101, PrevClose: 100},
+	}
+	d.selectIndex(0) // AAA
+	d.cycleSort()    // gainers first
+	if got := d.list(); !reflect.DeepEqual(got, []string{"BBB", "CCC", "AAA"}) {
+		t.Fatalf("gainers first: %v", got)
+	}
+	if d.symbol() != "AAA" {
+		t.Fatalf("selection moved to %q", d.symbol())
+	}
+	// A tick that reorders the list keeps the selection on its symbol.
+	d.applyQuotes(map[string]feed.Quote{"AAA": {Symbol: "AAA", Price: 120, PrevClose: 100}}, nil)
+	if d.list()[0] != "AAA" || d.symbol() != "AAA" {
+		t.Fatalf("after the tick: %v on %q", d.list(), d.symbol())
+	}
+	d.move(1)
+	if !reflect.DeepEqual(d.st.Watchlist, []string{"AAA", "BBB", "CCC"}) {
+		t.Fatal("moving rearranged a sorted view")
+	}
+	d.remove()
+	if d.watching("AAA") {
+		t.Fatal("remove took the wrong symbol")
+	}
+	d.restore()
+	if d.st.Watchlist[0] != "AAA" || d.symbol() != "AAA" {
+		t.Fatalf("restore: %v on %q", d.st.Watchlist, d.symbol())
+	}
+}
+
 func TestPeekThenAdd(t *testing.T) {
 	d, _ := testDesk(t, "AAPL")
 	d.peekAt("msft")
@@ -239,6 +273,24 @@ func TestWireMergesAndTags(t *testing.T) {
 	}
 	if !reflect.DeepEqual(arts[1].Symbols, []string{"AAPL", "MSFT"}) {
 		t.Fatalf("tags %v", arts[1].Symbols)
+	}
+}
+
+func TestNewStoriesGetADotUntilLookedAt(t *testing.T) {
+	d, _ := testDesk(t, "AAPL", "MSFT")
+	d.fetchNews("AAPL")
+	if d.freshFor("AAPL") != 0 {
+		t.Fatal("stories there at the start are not new")
+	}
+	e := d.news["AAPL"]
+	e.arts = append([]feed.Article{{ID: "new", Title: "Fresh"}}, e.arts...)
+	d.news["AAPL"] = e
+	if d.freshFor("AAPL") != 1 {
+		t.Fatalf("fresh %d", d.freshFor("AAPL"))
+	}
+	d.selectIndex(1) // leave AAPL: its stories were on screen
+	if d.freshFor("AAPL") != 0 {
+		t.Fatal("leaving did not mark the stories seen")
 	}
 }
 

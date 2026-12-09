@@ -159,6 +159,9 @@ func (d *Desk) drawStories(w tv.TextCellWriter, x, y, width, height int, arts []
 			}
 			if j == 0 {
 				textRight(w, x+1, row, ago(a.Time, now), th.Faint, 4)
+				if d.fresh(a) {
+					w.SetCell(x+5, row, "•", th.AccentStrong)
+				}
 			}
 			if on {
 				for k := range line {

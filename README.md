@@ -15,7 +15,8 @@ cooked --screen market
 
 **The desk** is home. The watchlist runs down the left: price, the day's move
 and the day so far as a sparkline, with your holdings totalled at the foot
-and the major markets under a short list. On the right is the selected
+and the major markets under a short list. A ◆ marks what you hold, and a
+saffron dot a symbol with stories that arrived since you last looked. On the right is the selected
 symbol up close: its price in big numerals, a chart over 1D, 5D, 1M, 6M,
 YTD, 1Y, 5Y or MAX, the day's and the year's range, market cap, target and
 yield, and its *doneness*. Its headlines run underneath.
@@ -55,6 +56,7 @@ the selected story's summary alongside.
 | `/` | find a symbol: `enter` adds it, `tab` just looks |
 | `a` | add what you are looking at |
 | `x` / `u` | take the selection off the list / put it back |
+| `s` | sort the list: your order, gainers first, losers first, A to Z |
 | `shift+↑` `shift+↓` / `K` `J` | move the selection up or down the list |
 | `1`–`8`, `[` `]`, `←` `→` | chart range |
 | `c` | chart style |

@@ -191,6 +191,7 @@ func (d *Desk) watchBindings() []binding {
 		{keys: []string{"p"}, hint: "position", title: "Record what you hold of it", run: d.openPosition, ok: hasSym},
 		{keys: []string{"!"}, hint: "alert", title: "Set a price alert", run: d.openAlert, ok: hasSym},
 		{keys: []string{"i"}, hint: "about", title: "About the company", run: d.openAbout, ok: hasSym},
+		{keys: []string{"s"}, hint: "sort", title: "Sort the list: yours, gainers, losers, A to Z", run: d.cycleSort, ok: func() bool { return len(d.st.Watchlist) > 1 }},
 		{keys: []string{"left", "h"}, run: func() { d.setRange(d.rangeIdx - 1) }, ok: inWatch},
 		{keys: []string{"right", "l"}, run: func() { d.setRange(d.rangeIdx + 1) }, ok: inWatch},
 		{keys: []string{"o"}, title: "Open the quote page in a browser", run: func() { d.openURL(feed.QuoteURL(d.symbol())) }, ok: func() bool { return hasSym() && d.zone != zoneNews }},
@@ -283,8 +284,8 @@ func (d *Desk) wireBindings() []binding {
 	has := func() bool { return len(arts()) > 0 }
 	cur := func() feed.Article { a := arts(); return a[min(d.wireSel, len(a)-1)] }
 	return []binding{
-		{keys: []string{"up", "k"}, show: "↑↓", hint: "story", title: "Move through the wire", run: func() { d.wireSel = max(d.wireSel-1, 0) }, ok: has},
-		{keys: []string{"down", "j"}, run: func() { d.wireSel = min(d.wireSel+1, len(arts())-1) }, ok: has},
+		{keys: []string{"up", "k"}, show: "↑↓", hint: "story", title: "Move through the wire", run: func() { d.markSeen([]feed.Article{cur()}); d.wireSel = max(d.wireSel-1, 0) }, ok: has},
+		{keys: []string{"down", "j"}, run: func() { d.markSeen([]feed.Article{cur()}); d.wireSel = min(d.wireSel+1, len(arts())-1) }, ok: has},
 		{keys: []string{"pgup"}, run: func() { d.wireSel = max(d.wireSel-10, 0) }, ok: has},
 		{keys: []string{"pgdn"}, run: func() { d.wireSel = min(d.wireSel+10, len(arts())-1) }, ok: has},
 		{keys: []string{"home", "g"}, run: func() { d.wireSel = 0 }, ok: has},

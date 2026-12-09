@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strconv"
@@ -128,6 +129,7 @@ type Desk struct {
 	selAt      time.Time // when the selection last moved, to settle fetches
 	rangeIdx   int
 	style      chartStyle
+	sort       sortMode
 	cursor     int // chart crosshair column, or -1
 	newsSel    int
 	undo       *undoRemove
@@ -135,6 +137,7 @@ type Desk struct {
 	quitting   bool
 
 	quotes   map[string]feed.Quote
+	seen     map[string]bool // stories looked at, by storyKey
 	flashes  map[string]flash
 	series   map[string]seriesEntry
 	news     map[string]newsEntry
@@ -169,6 +172,7 @@ func NewDesk(app *ui.Application, th *Theme, client *feed.Client, st *store.Stor
 		series:   map[string]seriesEntry{},
 		news:     map[string]newsEntry{},
 		profiles: map[string]profileEntry{},
+		seen:     map[string]bool{},
 		inflight: map[string]bool{},
 	}
 	if d.st.Positions == nil {
@@ -180,6 +184,7 @@ func NewDesk(app *ui.Application, th *Theme, client *feed.Client, st *store.Stor
 		}
 	}
 	d.style = parseStyle(state.Chart)
+	d.sort = parseSort(state.Sort)
 
 	d.header = newHeaderView(d)
 	d.watch = newWatchView(d)
@@ -290,13 +295,84 @@ func (d *Desk) warn(msg string) {
 	d.footer.MarkDirty()
 }
 
+// sortMode is the order the watchlist is shown in.
+type sortMode int
+
+const (
+	sortMine sortMode = iota
+	sortGainers
+	sortLosers
+	sortName
+)
+
+var sortNames = []string{"your order", "gainers first", "losers first", "A to Z"}
+
+func parseSort(s string) sortMode {
+	for i, n := range sortNames {
+		if n == s {
+			return sortMode(i)
+		}
+	}
+	return sortMine
+}
+
+// list is the watchlist in the order it is shown. The selection indexes it.
+func (d *Desk) list() []string {
+	if d.sort == sortMine {
+		return d.st.Watchlist
+	}
+	out := slices.Clone(d.st.Watchlist)
+	move := func(s string) (float64, bool) {
+		q, ok := d.quotes[s]
+		return q.ChangePct(), ok && q.PrevClose > 0
+	}
+	slices.SortStableFunc(out, func(a, b string) int {
+		if d.sort == sortName {
+			return strings.Compare(a, b)
+		}
+		pa, oka := move(a)
+		pb, okb := move(b)
+		switch {
+		case oka != okb: // the unquoted sink to the bottom
+			if oka {
+				return -1
+			}
+			return 1
+		case d.sort == sortGainers:
+			return cmp.Compare(pb, pa)
+		}
+		return cmp.Compare(pa, pb)
+	})
+	return out
+}
+
+// resel puts the selection back on sym after the list's order changed.
+func (d *Desk) resel(sym string) {
+	if i := slices.Index(d.list(), sym); i >= 0 {
+		d.sel = i
+	}
+}
+
+// cycleSort shows the watchlist in the next order.
+func (d *Desk) cycleSort() {
+	sym := d.symbol()
+	d.sort = (d.sort + 1) % sortMode(len(sortNames))
+	d.st.Sort = sortNames[d.sort]
+	if d.peek == "" {
+		d.resel(sym)
+	}
+	d.save()
+	d.say("Sorted: " + sortNames[d.sort] + ".")
+}
+
 // symbol is the symbol the desk is showing.
 func (d *Desk) symbol() string {
 	if d.peek != "" {
 		return d.peek
 	}
-	if d.sel >= 0 && d.sel < len(d.st.Watchlist) {
-		return d.st.Watchlist[d.sel]
+	l := d.list()
+	if d.sel >= 0 && d.sel < len(l) {
+		return l[d.sel]
 	}
 	return ""
 }
@@ -338,6 +414,7 @@ func (d *Desk) selectIndex(i int) {
 	}
 	i = max(0, min(i, n-1))
 	if i != d.sel || d.peek != "" {
+		d.leave(d.symbol())
 		d.sel = i
 		d.peek = ""
 		d.selAt = d.now()
@@ -354,6 +431,7 @@ func (d *Desk) peekAt(sym string) {
 		d.selectIndex(i)
 		d.peek = ""
 	} else {
+		d.leave(d.symbol())
 		d.peek = sym
 		d.selAt = d.now()
 		d.cursor = -1
@@ -376,12 +454,12 @@ func (d *Desk) add(sym string) {
 		return
 	}
 	at := len(d.st.Watchlist)
-	if d.peek == "" && len(d.st.Watchlist) > 0 {
-		at = d.sel + 1
+	if i := slices.Index(d.st.Watchlist, d.symbol()); d.peek == "" && i >= 0 {
+		at = i + 1
 	}
 	d.st.Watchlist = slices.Insert(d.st.Watchlist, at, sym)
 	d.peek = ""
-	d.sel = at
+	d.resel(sym)
 	d.selAt = d.now()
 	d.cursor = -1
 	d.save()
@@ -395,14 +473,18 @@ func (d *Desk) remove() {
 	if d.peek != "" || len(d.st.Watchlist) == 0 {
 		return
 	}
-	sym := d.st.Watchlist[d.sel]
-	u := &undoRemove{symbol: sym, index: d.sel}
+	sym := d.symbol()
+	at := slices.Index(d.st.Watchlist, sym)
+	if at < 0 {
+		return
+	}
+	u := &undoRemove{symbol: sym, index: at}
 	if p, ok := d.st.Positions[sym]; ok {
 		u.pos = &p
 		delete(d.st.Positions, sym)
 	}
 	d.undo = u
-	d.st.Watchlist = slices.Delete(d.st.Watchlist, d.sel, d.sel+1)
+	d.st.Watchlist = slices.Delete(d.st.Watchlist, at, at+1)
 	d.selectIndex(min(d.sel, len(d.st.Watchlist)-1))
 	d.selAt = d.now()
 	d.save()
@@ -424,7 +506,8 @@ func (d *Desk) restore() {
 	if u.pos != nil {
 		d.st.Positions[u.symbol] = *u.pos
 	}
-	d.selectIndex(at)
+	d.resel(u.symbol)
+	d.peek = ""
 	d.save()
 	d.say("Put " + u.symbol + " back.")
 }
@@ -432,6 +515,10 @@ func (d *Desk) restore() {
 // move shifts the selection up or down the list.
 func (d *Desk) move(by int) {
 	if d.peek != "" {
+		return
+	}
+	if d.sort != sortMine {
+		d.say("Moving works in your own order: s to get back to it.")
 		return
 	}
 	j := d.sel + by
