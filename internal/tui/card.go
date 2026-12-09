@@ -350,7 +350,12 @@ func (c *cardView) search() {
 		time.Sleep(180 * time.Millisecond)
 		stale := make(chan bool, 1)
 		d.post(func() { stale <- seq != c.seq })
-		if <-stale {
+		select {
+		case s := <-stale:
+			if s {
+				return
+			}
+		case <-d.ctx.Done():
 			return
 		}
 		run()

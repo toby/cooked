@@ -370,10 +370,12 @@ func (d *Desk) openURL(u string) {
 	case "windows":
 		name, args = "rundll32", []string{"url.dll,FileProtocolHandler", u}
 	}
-	if err := exec.Command(name, args...).Start(); err != nil {
+	cmd := exec.Command(name, args...)
+	if err := cmd.Start(); err != nil {
 		d.warn("Couldn't open a browser: " + err.Error())
 		return
 	}
+	go cmd.Wait() // reap it, so no process lingers per link
 	d.say("Opened in your browser.")
 }
 

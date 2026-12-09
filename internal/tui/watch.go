@@ -260,7 +260,7 @@ func (v *watchView) drawHoldings(hold holdings, y, w int) {
 	}
 	row(y+2, "today", hold.day, hold.value-hold.day)
 	if hold.cost > 0 {
-		row(y+3, "all time", hold.value-hold.cost, hold.cost)
+		row(y+3, "all time", hold.costValue-hold.cost, hold.cost)
 	}
 }
 

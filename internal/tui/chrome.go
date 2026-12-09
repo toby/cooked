@@ -172,7 +172,9 @@ func nextOpen(h feed.Hours, t time.Time) time.Time {
 	if loc == nil {
 		loc = newYork
 	}
-	open := h.Regular.Start
+	// Step in the exchange's own zone, so a day is a day across a clock
+	// change wherever this machine is.
+	open := h.Regular.Start.In(loc)
 	for !open.After(t) || open.In(loc).Weekday() == time.Saturday || open.In(loc).Weekday() == time.Sunday {
 		open = open.AddDate(0, 0, 1)
 	}

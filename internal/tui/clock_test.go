@@ -66,3 +66,16 @@ func TestClockSaysWhereTheMarketIs(t *testing.T) {
 		t.Errorf("midday clock %q", b.String())
 	}
 }
+
+func TestNextOpenAcrossAClockChange(t *testing.T) {
+	// Hours arrive as Unix times, so they carry this machine's zone, not
+	// New York's. Stepping a day must still land on 9:30 in New York after
+	// the clocks spring forward on Sunday 14 March 2027.
+	h := hoursOn(2027, 3, 12)
+	h.Regular.Start = h.Regular.Start.In(time.FixedZone("Phoenix", -7*3600))
+	friday := time.Date(2027, 3, 12, 21, 0, 0, 0, newYork)
+	want := time.Date(2027, 3, 15, 9, 30, 0, 0, newYork)
+	if got := nextOpen(h, friday); !got.Equal(want) {
+		t.Fatalf("next open %v, want %v", got.In(newYork), want)
+	}
+}

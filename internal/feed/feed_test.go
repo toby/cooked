@@ -2,7 +2,9 @@ package feed
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -109,6 +111,47 @@ func TestChartSplitsExtendedHours(t *testing.T) {
 	// Mid-session, the pre-market is history, not the latest price.
 	if _, ok := s.LastExtended(); ok {
 		t.Fatal("pre-market bars claimed to be the latest price mid-session")
+	}
+}
+
+func TestSplitUsesTheBarsOwnDay(t *testing.T) {
+	// Overnight, Yahoo's current period moves to the next session while
+	// the chart still holds the last one. The split must follow the bars.
+	body := string(fixture(t, "chart_1d_prepost.json"))
+	day := int64(24 * 60 * 60)
+	for _, k := range []string{"1796806800", "1796826600", "1796850000", "1796864400"} {
+		var n int64
+		fmt.Sscan(k, &n)
+		// Move only currentTradingPeriod forward a day: it comes first.
+		body = strings.Replace(body, `"start":`+k, `"start":`+fmt.Sprint(n+day), 1)
+		body = strings.Replace(body, `"end":`+k, `"end":`+fmt.Sprint(n+day), 1)
+	}
+	s, err := parseChart([]byte(body), Ranges[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Bars) == 0 {
+		t.Fatalf("every bar became extended hours (%d)", len(s.Extended))
+	}
+	if !s.Hours.Regular.Contains(s.Bars[0].Time) {
+		t.Fatal("the series' hours are not the bars' session")
+	}
+
+	// Without tradingPeriods at all, today's hours move onto the bars' day.
+	var doc map[string]any
+	json.Unmarshal(fixture(t, "chart_1d_prepost.json"), &doc)
+	meta := doc["chart"].(map[string]any)["result"].([]any)[0].(map[string]any)["meta"].(map[string]any)
+	delete(meta, "tradingPeriods")
+	ctp := meta["currentTradingPeriod"].(map[string]any)
+	for _, p := range ctp {
+		pm := p.(map[string]any)
+		pm["start"] = pm["start"].(float64) + float64(day)
+		pm["end"] = pm["end"].(float64) + float64(day)
+	}
+	b, _ := json.Marshal(doc)
+	s, err = parseChart(b, Ranges[0])
+	if err != nil || len(s.Bars) == 0 {
+		t.Fatalf("shifted hours: %v, %d regular bars", err, len(s.Bars))
 	}
 }
 

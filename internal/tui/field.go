@@ -95,8 +95,11 @@ func (f *field) draw(w tv.TextCellWriter, x, y, width int, attr, caret, placehol
 		return
 	}
 	inner := width - 2
+	if inner <= 0 {
+		return
+	}
 	start := 0
-	for tv.MeasureText(string(f.text[start:f.cursor])) >= inner {
+	for start < f.cursor && tv.MeasureText(string(f.text[start:f.cursor])) >= inner {
 		start++
 	}
 	cx := x + 1

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -425,5 +426,76 @@ func TestDrawEveryScreenAtOddSizes(t *testing.T) {
 				d.card.close()
 			}
 		}
+	}
+}
+
+// Regressions found in review.
+
+func TestNarrowFieldDoesNotPanic(t *testing.T) {
+	f := field{}
+	f.Set("351.22")
+	for w := 0; w <= 4; w++ {
+		f.draw(newGrid(10, 1), 0, 0, w, tv.StyleAttr{}, tv.StyleAttr{}, tv.StyleAttr{}, "")
+	}
+}
+
+func TestSortedListSelectsByWhatIsShown(t *testing.T) {
+	d, _ := testDesk(t, "AAPL", "MSFT", "NVDA")
+	d.quotes = map[string]feed.Quote{
+		"AAPL": {Symbol: "AAPL", Price: 101, PrevClose: 100},
+		"MSFT": {Symbol: "MSFT", Price: 100.5, PrevClose: 100},
+		"NVDA": {Symbol: "NVDA", Price: 110, PrevClose: 100},
+	}
+	d.cycleSort() // gainers first: NVDA, AAPL, MSFT
+	d.peekAt("MSFT")
+	if d.symbol() != "MSFT" {
+		t.Fatalf("peek at a listed symbol showed %q", d.symbol())
+	}
+	d.selectIndex(0)
+	d.add("MSFT")
+	if d.symbol() != "MSFT" {
+		t.Fatalf("adding a listed symbol showed %q", d.symbol())
+	}
+}
+
+func TestChartQuoteKeepsTheSelection(t *testing.T) {
+	d, _ := testDesk(t, "AAA", "AAPL")
+	d.quotes = map[string]feed.Quote{"AAA": {Symbol: "AAA", Price: 95, PrevClose: 100}}
+	d.cycleSort()    // gainers first; AAPL has no quote and sinks
+	d.selectIndex(1) // AAPL
+	d.fetchSeries("AAPL", feed.Ranges[0])
+	if d.list()[0] != "AAPL" || d.symbol() != "AAPL" {
+		t.Fatalf("list %v, showing %q", d.list(), d.symbol())
+	}
+}
+
+func TestAlertedSymbolsAreQuoted(t *testing.T) {
+	d, _ := testDesk(t, "AAPL")
+	d.st.Alerts = []store.Alert{{Symbol: "NFLX", Above: true, Level: 1}}
+	if !slices.Contains(d.quoteSymbols(), "NFLX") {
+		t.Fatal("an alert's symbol is never fetched")
+	}
+}
+
+func TestAllTimeCountsOnlyKnownCosts(t *testing.T) {
+	d, _ := testDesk(t, "AAPL", "NVDA")
+	d.quotes = map[string]feed.Quote{
+		"AAPL": {Symbol: "AAPL", Price: 110, PrevClose: 110},
+		"NVDA": {Symbol: "NVDA", Price: 200, PrevClose: 200},
+	}
+	d.st.Positions = map[string]store.Position{"AAPL": {Shares: 10, Cost: 100}, "NVDA": {Shares: 5}}
+	h := d.holdings()
+	if gain := h.costValue - h.cost; gain != 100 || h.cost != 1000 {
+		t.Fatalf("all time %v on %v", gain, h.cost)
+	}
+}
+
+func TestQuotesAskedForWhileOutGoAgain(t *testing.T) {
+	d, _ := testDesk(t, "AAPL")
+	d.lastQuotes = d.now()
+	d.inflight["quotes"] = true
+	d.fetchQuotes()
+	if !d.quotesAgain || !d.lastQuotes.Equal(d.now()) {
+		t.Fatalf("again %v, last %v", d.quotesAgain, d.lastQuotes)
 	}
 }

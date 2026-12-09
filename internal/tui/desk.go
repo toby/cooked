@@ -145,10 +145,11 @@ type Desk struct {
 	mkt      marketState
 	wireSel  int
 
-	lastQuotes time.Time
-	quoteErr   error
-	inflight   map[string]bool
-	animating  bool
+	lastQuotes  time.Time
+	quotesAgain bool // something changed while quotes were out
+	quoteErr    error
+	inflight    map[string]bool
+	animating   bool
 
 	status     string
 	statusWarn bool
@@ -427,7 +428,7 @@ func (d *Desk) selectIndex(i int) {
 // on the list already.
 func (d *Desk) peekAt(sym string) {
 	sym = strings.ToUpper(sym)
-	if i := slices.Index(d.st.Watchlist, sym); i >= 0 {
+	if i := slices.Index(d.list(), sym); i >= 0 {
 		d.selectIndex(i)
 		d.peek = ""
 	} else {
@@ -448,7 +449,7 @@ func (d *Desk) add(sym string) {
 	if sym == "" {
 		return
 	}
-	if i := slices.Index(d.st.Watchlist, sym); i >= 0 {
+	if i := slices.Index(d.list(), sym); i >= 0 {
 		d.selectIndex(i)
 		d.say(sym + " is already on your list.")
 		return
@@ -603,6 +604,7 @@ func (d *Desk) flashFade(sym string) (float64, bool) {
 // holdings totals the positions you have quotes for.
 type holdings struct {
 	value, day, cost float64
+	costValue        float64 // what the positions with a known cost are worth
 	count            int
 	currency         string
 	others           int // positions in other currencies, not in the sums
@@ -630,13 +632,17 @@ func (d *Desk) holdings() holdings {
 		h.count++
 		h.value += p.Shares * q.Price
 		h.day += p.Shares * q.Change()
-		h.cost += p.Shares * p.Cost
+		if p.Cost > 0 {
+			// All-time gains only add up where the price paid is known.
+			h.cost += p.Shares * p.Cost
+			h.costValue += p.Shares * q.Price
+		}
 	}
 	var best holdings
 	total := 0
 	for _, h := range by {
 		total += h.count
-		if h.count > best.count || (h.count == best.count && h.currency == "USD") {
+		if h.count > best.count || (h.count == best.count && (h.currency == "USD" || (best.currency != "USD" && h.currency < best.currency))) {
 			best = *h
 		}
 	}

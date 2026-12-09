@@ -173,15 +173,31 @@ func (d *Desk) quoteSymbols() []string {
 	if d.screen == screenMarket {
 		syms = append(syms, d.mkt.trending...)
 	}
+	// An alert watches its symbol whether or not the list does.
+	for _, a := range d.st.Alerts {
+		syms = append(syms, a.Symbol)
+	}
 	return store.Normalize(syms)
 }
 
 func (d *Desk) fetchQuotes() {
+	if d.inflight["quotes"] {
+		// One is already out, perhaps without what was just added: ask
+		// again as soon as it lands.
+		d.quotesAgain = true
+		return
+	}
 	syms := d.quoteSymbols()
 	d.lastQuotes = d.now() // even on failure: the next try waits its turn
 	d.job("quotes", func(ctx context.Context) func() {
 		got, err := d.feed.Spark(ctx, syms)
-		return func() { d.applyQuotes(got, err) }
+		return func() {
+			d.applyQuotes(got, err)
+			if d.quotesAgain {
+				d.quotesAgain = false
+				d.lastQuotes = time.Time{}
+			}
+		}
 	})
 }
 
@@ -225,7 +241,11 @@ func (d *Desk) fetchSeries(sym string, r feed.Range) {
 				// A chart's meta is a fresher quote than nothing at all,
 				// and is all there is for a symbol the spark has not seen.
 				if _, ok := d.quotes[sym]; !ok && r.Span == "1d" {
+					selected := d.symbol()
 					d.quotes[sym] = s.Quote
+					if d.peek == "" {
+						d.resel(selected) // a sorted list may have reordered
+					}
 				}
 			}
 			d.series[key] = e

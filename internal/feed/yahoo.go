@@ -37,6 +37,57 @@ type yMeta struct {
 		Regular yPeriod `json:"regular"`
 		Post    yPeriod `json:"post"`
 	} `json:"currentTradingPeriod"`
+	// TradingPeriods are the sessions the chart's bars belong to. With
+	// includePrePost it is an object of pre, regular and post lists;
+	// without, a bare list of regular periods.
+	TradingPeriods json.RawMessage `json:"tradingPeriods"`
+}
+
+// barHours are the sessions of the day the chart's bars come from, which
+// overnight and over a weekend is not the day currentTradingPeriod has
+// already moved on to.
+func (m yMeta) barHours(bars []Bar) Hours {
+	h := m.hours()
+	var tp struct {
+		Pre     [][]yPeriod `json:"pre"`
+		Regular [][]yPeriod `json:"regular"`
+		Post    [][]yPeriod `json:"post"`
+	}
+	last := func(ps [][]yPeriod) (Period, bool) {
+		for i := len(ps) - 1; i >= 0; i-- {
+			for j := len(ps[i]) - 1; j >= 0; j-- {
+				if ps[i][j].Start > 0 {
+					return ps[i][j].period(), true
+				}
+			}
+		}
+		return Period{}, false
+	}
+	if json.Unmarshal(m.TradingPeriods, &tp) == nil {
+		if p, ok := last(tp.Regular); ok {
+			h.Regular = p
+			h.Pre, _ = last(tp.Pre)
+			h.Post, _ = last(tp.Post)
+			return h
+		}
+	}
+	if len(bars) == 0 || h.Regular.Start.IsZero() || h.Location == nil {
+		return h
+	}
+	// No periods with the bars: move today's hours onto the bars' own day.
+	day := bars[len(bars)-1].Time.In(h.Location)
+	onDay := func(p Period) Period {
+		if p.Start.IsZero() {
+			return p
+		}
+		at := func(t time.Time) time.Time {
+			t = t.In(h.Location)
+			return time.Date(day.Year(), day.Month(), day.Day(), t.Hour(), t.Minute(), t.Second(), 0, h.Location)
+		}
+		return Period{Start: at(p.Start), End: at(p.End)}
+	}
+	h.Pre, h.Regular, h.Post = onDay(h.Pre), onDay(h.Regular), onDay(h.Post)
+	return h
 }
 
 type yPeriod struct {
@@ -273,6 +324,7 @@ func parseChart(body []byte, r Range) (Series, error) {
 		s.PrevClose = s.Quote.PrevClose
 		switch s.Quote.Type {
 		case "EQUITY", "ETF", "MUTUALFUND":
+			s.Hours = res.Meta.barHours(s.Bars)
 			s.Bars, s.Extended = splitSession(s.Bars, s.Hours)
 		}
 	}
