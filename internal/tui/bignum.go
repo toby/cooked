@@ -78,7 +78,7 @@ func drawBig(w tv.TextCellWriter, th *Theme, x, y int, s string, attr tv.StyleAt
 		}
 		for row := 0; row < 3; row++ {
 			col := cx
-			for _, cell := range []rune(g[row]) {
+			for _, cell := range g[row] {
 				if cell != ' ' {
 					w.SetCell(col, y+row, string(cell), attr)
 				}

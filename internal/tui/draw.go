@@ -209,18 +209,6 @@ func group(s string, negative bool) string {
 	return b.String()
 }
 
-// signed formats a change with an explicit sign, at a price's precision.
-func signed(d float64, places int) string {
-	s := priceAt(math.Abs(d), places)
-	switch {
-	case d > 0:
-		return "+" + s
-	case d < 0:
-		return minus + s
-	}
-	return s
-}
-
 // pct formats a percentage change with its sign.
 func pct(p float64) string {
 	a := math.Abs(p)

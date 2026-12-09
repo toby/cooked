@@ -43,8 +43,6 @@ func (g *grid) String() string {
 	return b.String()
 }
 
-func (g *grid) row(y int) string { return strings.Join(g.cells[y*g.w:(y+1)*g.w], "") }
-
 func wave(n int) []feed.Bar {
 	t0 := time.Date(2026, 12, 9, 14, 30, 0, 0, time.UTC)
 	bars := make([]feed.Bar, n)
