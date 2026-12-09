@@ -133,9 +133,12 @@ type Bar struct {
 
 // Series is a symbol's history over one range.
 type Series struct {
-	Symbol    string
-	Range     Range
-	Bars      []Bar
+	Symbol string
+	Range  Range
+	Bars   []Bar
+	// Extended holds a day's pre-market and after-hours bars, kept apart
+	// from the regular session's.
+	Extended  []Bar
 	PrevClose float64 // the close before the first bar, for 1D only
 	Hours     Hours
 	Quote     Quote // what the chart's meta says about the latest price
@@ -159,6 +162,20 @@ var Ranges = []Range{
 	{"1Y", "1y", "1d"},
 	{"5Y", "5y", "1wk"},
 	{"MAX", "max", "1mo"},
+}
+
+// LastExtended is the latest bar outside the regular session, if the
+// market is past its close or not yet open; ok is false during the session
+// or when there is none.
+func (s Series) LastExtended() (Bar, bool) {
+	if len(s.Extended) == 0 {
+		return Bar{}, false
+	}
+	b := s.Extended[len(s.Extended)-1]
+	if len(s.Bars) > 0 && !b.Time.After(s.Bars[len(s.Bars)-1].Time) {
+		return Bar{}, false
+	}
+	return b, true
 }
 
 // Intraday reports whether the range's bars are shorter than a day.
@@ -208,7 +225,10 @@ type Profile struct {
 	ExDividend  string
 	PayDate     string
 	Exchange    string
+	Name        string
 	Description string
+	Website     string
+	Region      string
 }
 
 // Earning is one company reporting on a day.

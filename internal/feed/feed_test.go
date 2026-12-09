@@ -93,6 +93,25 @@ func TestParseChart(t *testing.T) {
 	}
 }
 
+func TestChartSplitsExtendedHours(t *testing.T) {
+	s, err := parseChart(fixture(t, "chart_1d_prepost.json"), Ranges[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Bars) == 0 || len(s.Extended) == 0 {
+		t.Fatalf("regular %d, extended %d", len(s.Bars), len(s.Extended))
+	}
+	for _, b := range s.Bars {
+		if !s.Hours.Regular.Contains(b.Time) {
+			t.Fatalf("a regular bar at %v is outside the session", b.Time)
+		}
+	}
+	// Mid-session, the pre-market is history, not the latest price.
+	if _, ok := s.LastExtended(); ok {
+		t.Fatal("pre-market bars claimed to be the latest price mid-session")
+	}
+}
+
 func TestParseChartError(t *testing.T) {
 	_, err := parseChart([]byte(`{"chart":{"result":null,"error":{"code":"Not Found","description":"No data found, symbol may be delisted"}}}`), Ranges[0])
 	if err == nil || !strings.Contains(err.Error(), "delisted") {
@@ -188,6 +207,10 @@ func TestParseNasdaq(t *testing.T) {
 		t.Fatal(err)
 	}
 	if p.Sector != "Technology" || p.MarketCap < 1e12 || p.Yield != 0.31 || p.Target != 360 {
+		t.Fatalf("profile %+v", p)
+	}
+	parseNasdaqProfile(fixture(t, "nasdaq_profile.json"), &p)
+	if !strings.HasPrefix(p.Description, "Apple revolutionized") || p.Website != "https://www.apple.com" || p.Name != "Apple Inc." {
 		t.Fatalf("profile %+v", p)
 	}
 	es, err := parseEarnings(fixture(t, "nasdaq_earnings.json"))

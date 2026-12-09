@@ -345,7 +345,7 @@ func TestDrawEveryScreenAtOddSizes(t *testing.T) {
 	for _, size := range [][2]int{{150, 42}, {84, 30}, {60, 16}, {30, 8}, {200, 60}} {
 		for _, s := range []screen{screenDesk, screenMarket, screenWire} {
 			d.screen = s
-			for _, card := range []func(){func() {}, func() { d.openHelp() }, func() { d.openSearch("ap") }, d.openPosition, d.openAlert} {
+			for _, card := range []func(){func() {}, func() { d.openHelp() }, func() { d.openSearch("ap") }, d.openPosition, d.openAlert, d.openAbout} {
 				card()
 				d.root.SetBounds(tv.NewRect(0, 0, size[0], size[1]))
 				d.refresh()

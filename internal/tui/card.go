@@ -28,6 +28,7 @@ const (
 	cardHelp
 	cardPosition
 	cardAlert
+	cardAbout
 )
 
 type cardView struct {
@@ -77,6 +78,11 @@ func (d *Desk) openReader(a feed.Article) {
 	c.kind, c.article, c.scroll = cardReader, a, 0
 }
 
+func (d *Desk) openAbout() {
+	c := d.card
+	c.kind, c.sym, c.scroll = cardAbout, d.symbol(), 0
+}
+
 func (d *Desk) openHelp() {
 	c := d.card
 	c.kind, c.scroll = cardHelp, 0
@@ -124,6 +130,9 @@ func (c *cardView) want(w, h int) (int, int) {
 	case cardHelp:
 		cw := min(96, w-4)
 		return cw, min(len(c.helpLines(cw-6))+5, h-2)
+	case cardAbout:
+		cw := min(84, w-4)
+		return cw, min(len(c.aboutLines(cw-6))+5, h-2)
 	case cardPosition:
 		return min(62, w-4), min(13, h-2)
 	case cardAlert:
@@ -146,6 +155,7 @@ func (c *cardView) Draw() {
 	title := map[cardKind]string{
 		cardSearch: "Find a symbol", cardReader: "The story", cardHelp: "Keys",
 		cardPosition: "What you hold of " + c.sym, cardAlert: "Alert me about " + c.sym,
+		cardAbout: "About " + c.sym,
 	}[c.kind]
 	bx, by, bw := c.frame(w, h, title)
 	bh := h - by - 3
@@ -158,6 +168,14 @@ func (c *cardView) Draw() {
 		})
 	case cardHelp:
 		lines := c.helpLines(bw)
+		c.drawScrolled(bx, by, bw, bh, func(cw tv.TextCellWriter, height int) int {
+			for i, l := range lines {
+				spans(cw, 0, i, bw, l...)
+			}
+			return len(lines)
+		})
+	case cardAbout:
+		lines := c.aboutLines(bw)
 		c.drawScrolled(bx, by, bw, bh, func(cw tv.TextCellWriter, height int) int {
 			for i, l := range lines {
 				spans(cw, 0, i, bw, l...)
@@ -498,6 +516,73 @@ func (c *cardView) helpLines(w int) [][]span {
 	return out
 }
 
+// aboutLines sets out what is known about the company behind a symbol.
+func (c *cardView) aboutLines(w int) [][]span {
+	d, th := c.d, c.d.th
+	q, _ := d.quote(c.sym)
+	pe := d.profiles[c.sym]
+	p := pe.p
+	name := p.Name
+	if name == "" {
+		name = q.Label()
+	}
+	var out [][]span
+	out = append(out, flow([]span{{name, th.CardStrong}}, w)...)
+	where := nonEmpty(p.Sector, p.Industry, p.Region)
+	if len(where) == 0 {
+		where = nonEmpty(q.Type, q.Exchange, q.Currency)
+	}
+	if len(where) > 0 {
+		out = append(out, flow([]span{{strings.Join(where, "  "+th.G.Dot+"  "), th.CardMuted}}, w)...)
+	}
+	if p.Website != "" {
+		out = append(out, flow([]span{{p.Website, th.CardMuted.WithTextAttr(tv.AttrUnderline)}}, w)...)
+	}
+	out = append(out, nil)
+	switch {
+	case p.Description != "":
+		out = append(out, flow([]span{{p.Description, th.Card}}, w)...)
+	case pe.fetched.IsZero() && q.Type == "EQUITY":
+		out = append(out, []span{{"Asking Nasdaq about it.", th.CardMuted}})
+	default:
+		out = append(out, flow([]span{{"Nasdaq has no profile for " + c.sym + "; it covers US-listed companies.", th.CardMuted}}, w)...)
+	}
+	var facts [][2]string
+	add := func(k, v string) {
+		if v != "" {
+			facts = append(facts, [2]string{k, v})
+		}
+	}
+	if p.MarketCap > 0 {
+		add("Market cap", "$"+compact(p.MarketCap))
+	}
+	if p.Target > 0 && q.Price > 0 {
+		add("Analyst target", price(p.Target)+" ("+pct((p.Target-q.Price)/q.Price*100)+")")
+	}
+	if p.Dividend > 0 {
+		add("Dividend", priceAt(p.Dividend, 2)+" a year, yielding "+priceAt(p.Yield, 2)+"%")
+	}
+	add("Ex-dividend", p.ExDividend)
+	add("Paid", p.PayDate)
+	if q.High52 > 0 {
+		add("52 weeks", price(q.Low52)+" to "+price(q.High52))
+	}
+	add("Trades on", q.Exchange)
+	if len(facts) > 0 {
+		out = append(out, nil)
+		for _, f := range facts {
+			for i, l := range flow([]span{{f[1], th.Card}}, w-16) {
+				k := ""
+				if i == 0 {
+					k = f[0]
+				}
+				out = append(out, append([]span{{k + strings.Repeat(" ", 16-tv.MeasureText(k)), th.CardMuted}}, l...))
+			}
+		}
+	}
+	return out
+}
+
 func rangeLabels() string {
 	var ls []string
 	for _, r := range feed.Ranges {
@@ -536,6 +621,20 @@ func (c *cardView) bindings() []binding {
 			{keys: []string{"up", "k"}, run: func() { c.scroll-- }},
 			{keys: []string{"down", "j", "space"}, run: func() { c.scroll++ }},
 			{keys: []string{"enter", "q"}, run: c.close},
+			closeB,
+		}
+	case cardAbout:
+		site := func() string {
+			if p := d.profiles[c.sym].p; p.Website != "" {
+				return p.Website
+			}
+			return feed.QuoteURL(c.sym)
+		}
+		return []binding{
+			{keys: []string{"o"}, hint: "open website", run: func() { d.openURL(site()) }},
+			{keys: []string{"up", "k"}, run: func() { c.scroll-- }},
+			{keys: []string{"down", "j", "space"}, run: func() { c.scroll++ }},
+			{keys: []string{"i", "q", "enter"}, run: c.close},
 			closeB,
 		}
 	case cardHelp:

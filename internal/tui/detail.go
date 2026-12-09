@@ -120,7 +120,9 @@ func (v *detailView) Draw() {
 		bx := x0 + bw + 3
 		spans(v, bx, y, cw-bw-3, change...)
 		spans(v, bx, y+1, cw-bw-3, asOf...)
-		if p, ok := d.st.Positions[sym]; ok && p.Shares != 0 {
+		if ext := v.extended(sym, q); ext != nil {
+			spans(v, bx, y+2, cw-bw-3, ext...)
+		} else if p, ok := d.st.Positions[sym]; ok && p.Shares != 0 {
 			spans(v, bx, y+2, cw-bw-3, v.holdingLine(q, p, true)...)
 		}
 		y += 4
@@ -128,7 +130,11 @@ func (v *detailView) Draw() {
 		n := text(v, x0, y, ps, priceAttr, cw)
 		n += spans(v, x0+n+2, y, cw-n-2, change...)
 		if h >= 12 {
-			spans(v, x0, y+1, cw, asOf...)
+			line := asOf
+			if ext := v.extended(sym, q); ext != nil {
+				line = ext
+			}
+			spans(v, x0, y+1, cw, line...)
 			y++
 		}
 		y += 2
@@ -150,7 +156,7 @@ func (v *detailView) Draw() {
 	// The readout waits for the chart: the crosshair reads its geometry.
 	readY, readRoom := y, x0+cw-tx-2
 	defer func() {
-		if !haveS || len(e.s.Bars) == 0 {
+		if !haveS || len(v.spec(e.s).bars) == 0 {
 			return
 		}
 		if r := v.readout(e.s); spansWidth(r...) <= readRoom {
@@ -179,7 +185,7 @@ func (v *detailView) Draw() {
 	}
 	if chartH >= 3 {
 		switch {
-		case haveS && len(e.s.Bars) > 0:
+		case haveS && (len(e.s.Bars) > 0 || len(e.s.Extended) > 0):
 			v.drawChartArea(e.s, x0, y, cw, chartH, volH)
 		case haveS && e.err != nil:
 			for i, l := range wrap("No chart: "+e.err.Error(), cw) {
@@ -234,6 +240,34 @@ func (v *detailView) asOf(q feed.Quote) []span {
 	return out
 }
 
+// extended is the pre-market or after-hours price, when the day's chart has
+// one later than the session's last trade.
+func (v *detailView) extended(sym string, q feed.Quote) []span {
+	th := v.d.th
+	e, ok := v.d.series[seriesKey(sym, feed.Ranges[0])]
+	if !ok {
+		return nil
+	}
+	b, ok := e.s.LastExtended()
+	if !ok || q.Price == 0 {
+		return nil
+	}
+	label, attr := "after hours", th.Plum
+	if !e.s.Hours.Regular.Start.IsZero() && b.Time.Before(e.s.Hours.Regular.Start) {
+		label, attr = "pre-market", th.Accent
+	}
+	ref := q.Price
+	if label == "pre-market" && q.PrevClose > 0 && len(e.s.Bars) == 0 {
+		ref = q.PrevClose
+	}
+	ch := b.Close - ref
+	return []span{
+		{label + " ", attr},
+		{price(b.Close), th.Text.WithTextAttr(tv.AttrBold)},
+		{"  " + th.Arrow(ch) + " " + priceAt(math.Abs(ch), decimals(b.Close)) + "  " + pct(ch/ref*100), th.Move(ch)},
+	}
+}
+
 // spec is how a series should be drawn.
 func (v *detailView) spec(s feed.Series) chartSpec {
 	d := v.d
@@ -241,11 +275,15 @@ func (v *detailView) spec(s feed.Series) chartSpec {
 	if s.Range.Span == "1d" {
 		spec.baseline = s.PrevClose
 		p := s.Hours.Regular
+		if len(s.Bars) == 0 && len(s.Extended) > 0 {
+			// Before the open, the morning so far is all there is.
+			spec.bars, p = s.Extended, s.Hours.Pre
+		}
 		// Lay the day out across the whole session, so the chart shows how
 		// much of it is left, unless the bars run outside it (crypto,
 		// futures, currencies trade around the clock).
-		if !p.Start.IsZero() && len(s.Bars) > 0 && !s.Bars[0].Time.Before(p.Start) &&
-			!s.Bars[len(s.Bars)-1].Time.After(p.End) {
+		b := spec.bars
+		if !p.Start.IsZero() && len(b) > 0 && !b[0].Time.Before(p.Start) && !b[len(b)-1].Time.After(p.End) {
 			spec.span = p
 		}
 	}
@@ -254,12 +292,12 @@ func (v *detailView) spec(s feed.Series) chartSpec {
 
 func (v *detailView) drawChartArea(s feed.Series, x, y, w, h, volH int) {
 	d, th := v.d, v.d.th
-	aw := axisWidth(s.Bars)
+	spec := v.spec(s)
+	aw := axisWidth(spec.bars)
 	chartW := w - aw
 	if chartW < 8 {
 		aw, chartW = 0, w
 	}
-	spec := v.spec(s)
 	v.geom = drawChart(v, th, x, y, chartW, h, spec)
 	v.chartRect = tv.NewRect(x, y, chartW, h+volH)
 	if aw > 0 {
@@ -276,7 +314,7 @@ func (v *detailView) drawChartArea(s feed.Series, x, y, w, h, volH int) {
 	}
 	// Mark the latest price on the axis, in the colour of the day.
 	if aw > 0 && v.geom.ok && d.cursor < 0 {
-		last := s.Bars[len(s.Bars)-1].Close
+		last := spec.bars[len(spec.bars)-1].Close
 		r := h - 1 - int(math.Floor(rowOf(last, v.geom.lo, v.geom.hi, h)))
 		if r >= 0 && r < h {
 			tag := " " + priceAt(last, decimals(last)) + " "
@@ -288,7 +326,8 @@ func (v *detailView) drawChartArea(s feed.Series, x, y, w, h, volH int) {
 // readout is what the range did, or what the crosshair is on.
 func (v *detailView) readout(s feed.Series) []span {
 	d, th := v.d, v.d.th
-	ref := s.Bars[0].Close
+	bars := v.spec(s).bars
+	ref := bars[0].Close
 	if s.PrevClose > 0 {
 		ref = s.PrevClose
 	}
@@ -310,7 +349,7 @@ func (v *detailView) readout(s feed.Series) []span {
 			return append(out, span{"  " + pct(ch/ref*100), th.MoveStrong(ch)})
 		}
 	}
-	last := s.Bars[len(s.Bars)-1].Close
+	last := bars[len(bars)-1].Close
 	ch := last - ref
 	words := map[string]string{
 		"1d": "today", "5d": "over 5 days", "1mo": "over a month", "6mo": "over 6 months",

@@ -5,7 +5,7 @@ and sparklines, charts you can scrub, the whole market at a glance, and the
 headlines on everything you watch. No account, no API key.
 
 ```
-go install git.toby.sh/toby/cooked@latest   # or: go build -o cooked .
+go build -o cooked .
 cooked            # open on your watchlist
 cooked NFLX       # open on Netflix, adding it if it is new
 cooked --screen market

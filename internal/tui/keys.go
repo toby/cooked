@@ -190,6 +190,7 @@ func (d *Desk) watchBindings() []binding {
 		{keys: []string{"u"}, title: "Undo the last removal", run: d.restore, ok: func() bool { return d.undo != nil }},
 		{keys: []string{"p"}, hint: "position", title: "Record what you hold of it", run: d.openPosition, ok: hasSym},
 		{keys: []string{"!"}, hint: "alert", title: "Set a price alert", run: d.openAlert, ok: hasSym},
+		{keys: []string{"i"}, hint: "about", title: "About the company", run: d.openAbout, ok: hasSym},
 		{keys: []string{"left", "h"}, run: func() { d.setRange(d.rangeIdx - 1) }, ok: inWatch},
 		{keys: []string{"right", "l"}, run: func() { d.setRange(d.rangeIdx + 1) }, ok: inWatch},
 		{keys: []string{"o"}, title: "Open the quote page in a browser", run: func() { d.openURL(feed.QuoteURL(d.symbol())) }, ok: func() bool { return hasSym() && d.zone != zoneNews }},

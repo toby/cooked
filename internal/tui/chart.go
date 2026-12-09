@@ -296,7 +296,7 @@ func drawBars(w tv.TextCellWriter, th *Theme, x, y, width, height int, spec char
 	drawGuides(w, th, x, y, width, height, lo, hi, spec, filled, nil)
 	crest := th.Line(up)
 	if spec.bare {
-		crest = th.Shade(up, 0.3) // a sparkline whispers
+		crest = th.Shade(up, 0.4) // a sparkline whispers
 	}
 	for c := 0; c < width; c++ {
 		e := level[c]

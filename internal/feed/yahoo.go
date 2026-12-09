@@ -229,6 +229,9 @@ func parseSpark(body []byte) ([]Quote, error) {
 func (c *Client) Chart(ctx context.Context, symbol string, r Range) (Series, error) {
 	u := fmt.Sprintf("%s/v8/finance/chart/%s?range=%s&interval=%s",
 		c.Yahoo, url.PathEscape(symbol), r.Span, r.Interval)
+	if r.Span == "1d" {
+		u += "&includePrePost=true"
+	}
 	body, err := c.get(ctx, u)
 	if err != nil {
 		return Series{}, err
@@ -268,8 +271,30 @@ func parseChart(body []byte, r Range) (Series, error) {
 	}
 	if oneDay {
 		s.PrevClose = s.Quote.PrevClose
+		switch s.Quote.Type {
+		case "EQUITY", "ETF", "MUTUALFUND":
+			s.Bars, s.Extended = splitSession(s.Bars, s.Hours)
+		}
 	}
 	return s, nil
+}
+
+// splitSession separates a day's regular-session bars from its pre-market
+// and after-hours ones. Without a regular period (crypto, currencies)
+// every bar is regular.
+func splitSession(bars []Bar, h Hours) (regular, extended []Bar) {
+	p := h.Regular
+	if p.Start.IsZero() {
+		return bars, nil
+	}
+	for _, b := range bars {
+		if p.Contains(b.Time) {
+			regular = append(regular, b)
+		} else {
+			extended = append(extended, b)
+		}
+	}
+	return regular, extended
 }
 
 // Search looks up symbols and headlines for a query.

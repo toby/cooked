@@ -26,7 +26,40 @@ func (c *Client) Profile(ctx context.Context, symbol string) (Profile, error) {
 	if p.Symbol == "" {
 		p.Symbol = strings.ToUpper(symbol)
 	}
+	// The description lives elsewhere; without it the facts still stand.
+	u = fmt.Sprintf("%s/api/company/%s/company-profile", c.Nasdaq, url.PathEscape(strings.ToUpper(symbol)))
+	if body, err := c.get(ctx, u); err == nil {
+		parseNasdaqProfile(body, &p)
+	}
 	return p, nil
+}
+
+func parseNasdaqProfile(body []byte, p *Profile) {
+	var doc struct {
+		Data map[string]struct {
+			Value any `json:"value"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &doc) != nil {
+		return
+	}
+	val := func(k string) string {
+		v, ok := doc.Data[k]
+		if !ok || v.Value == nil {
+			return ""
+		}
+		return strings.TrimSpace(fmt.Sprint(v.Value))
+	}
+	p.Name = val("CompanyName")
+	p.Description = val("CompanyDescription")
+	p.Website = val("CompanyUrl")
+	p.Region = val("Region")
+	if p.Sector == "" {
+		p.Sector = val("Sector")
+	}
+	if p.Industry == "" {
+		p.Industry = val("Industry")
+	}
 }
 
 func parseNasdaqSummary(body []byte) (Profile, error) {
