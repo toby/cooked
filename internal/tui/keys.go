@@ -16,12 +16,13 @@ import (
 // the help card. Nothing on screen can advertise a key that does nothing.
 
 type binding struct {
-	keys  []string // key names, as keyName spells them; the first is shown
-	show  string   // how the footer spells the keys, when not the first
-	hint  string   // footer text; empty keeps it out of the footer
-	title string   // the help card's line
-	run   func()
-	ok    func() bool
+	primary bool     // the action this place is for: first and brightest in the footer
+	keys    []string // key names, as keyName spells them; the first is shown
+	show    string   // how the footer spells the keys, when not the first
+	hint    string   // footer text; empty keeps it out of the footer
+	title   string   // the help card's line
+	run     func()
+	ok      func() bool
 }
 
 func (b binding) available() bool { return b.run != nil && (b.ok == nil || b.ok()) }
@@ -156,7 +157,7 @@ func (d *Desk) bindings() []binding {
 func (d *Desk) globalBindings() []binding {
 	onDesk := func() bool { return d.screen == screenDesk }
 	bs := []binding{
-		{keys: []string{"/"}, hint: "find", title: "Find a symbol to add", run: func() { d.openSearch("") }},
+		{keys: []string{"/"}, title: "Add a stock (from anywhere)", run: func() { d.openSearch("") }},
 		{keys: []string{"m"}, hint: "market", title: "The market: heat, movers, stories", run: func() { d.toggle(screenMarket) }},
 		{keys: []string{"n"}, hint: "wire", title: "The wire: news on everything you watch", run: func() { d.toggle(screenWire) }},
 		{keys: []string{"c"}, hint: "chart", title: "Cycle the chart: area, line, bars, candles", run: d.cycleStyle, ok: onDesk},
@@ -176,19 +177,28 @@ func (d *Desk) watchBindings() []binding {
 	listed := func() bool { return d.peek == "" && len(d.st.Watchlist) > 0 }
 	hasSym := func() bool { return d.symbol() != "" }
 	inWatch := func() bool { return d.zone == zoneWatch }
+	_, held := d.st.Positions[d.symbol()]
+	position := "add position"
+	if held {
+		position = "edit position"
+	}
+	addHint := "add stock"
+	if d.peek != "" {
+		addHint = "add " + d.peek
+	}
 	return []binding{
+		{primary: true, keys: []string{"a", "+", "/"}, hint: addHint, title: "Add a stock to your watchlist, and what you own of it", run: d.startAdd},
+		{primary: true, keys: []string{"p"}, hint: position, title: "Record or change what you own of it: shares and price paid", run: d.openPosition, ok: hasSym},
 		{keys: []string{"up", "k"}, show: "↑↓", hint: "pick", title: "Move through the watchlist", run: func() { d.selectIndex(d.sel - 1); d.followPeekOff() }},
 		{keys: []string{"down", "j"}, run: func() { d.selectIndex(d.sel + 1); d.followPeekOff() }},
 		{keys: []string{"home", "g"}, run: func() { d.selectIndex(0) }},
 		{keys: []string{"end", "G"}, run: func() { d.selectIndex(len(d.st.Watchlist) - 1) }},
 		{keys: []string{"pgup"}, run: func() { d.selectIndex(d.sel - d.watch.page()) }},
 		{keys: []string{"pgdn"}, run: func() { d.selectIndex(d.sel + d.watch.page()) }},
-		{keys: []string{"a"}, hint: "add", title: "Add what you are looking at", run: func() { d.add(d.peek) }, ok: func() bool { return d.peek != "" }},
 		{keys: []string{"shift+up", "K"}, title: "Move the selection up the list (shift+↓ or J: down)", run: func() { d.move(-1) }, ok: listed},
 		{keys: []string{"shift+down", "J"}, run: func() { d.move(1) }, ok: listed},
 		{keys: []string{"x", "delete"}, hint: "remove", title: "Take it off the list (u puts it back)", run: d.remove, ok: func() bool { return listed() && inWatch() }},
 		{keys: []string{"u"}, title: "Undo the last removal", run: d.restore, ok: func() bool { return d.undo != nil }},
-		{keys: []string{"p"}, hint: "position", title: "Record what you hold of it", run: d.openPosition, ok: hasSym},
 		{keys: []string{"!"}, hint: "alert", title: "Set a price alert", run: d.openAlert, ok: hasSym},
 		{keys: []string{"i"}, hint: "about", title: "About the company", run: d.openAbout, ok: hasSym},
 		{keys: []string{"s"}, hint: "sort", title: "Sort the list: yours, gainers, losers, A to Z", run: d.cycleSort, ok: func() bool { return len(d.st.Watchlist) > 1 }},
@@ -209,6 +219,19 @@ func (d *Desk) watchBindings() []binding {
 }
 
 func (d *Desk) followPeekOff() { d.zone = zoneWatch }
+
+// startAdd begins adding a stock: what you are peeking at goes straight
+// on the list, otherwise the search card opens. Either way the next step
+// asks whether you own any.
+func (d *Desk) startAdd() {
+	if d.peek != "" {
+		sym := d.peek
+		d.add(sym)
+		d.askPosition(sym, true)
+		return
+	}
+	d.openSearch("")
+}
 
 func (d *Desk) chartBindings() []binding {
 	geomOK := func() bool { return d.detail.geom.ok }

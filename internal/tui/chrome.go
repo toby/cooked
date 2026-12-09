@@ -246,15 +246,39 @@ func (v *footerView) Draw() {
 	}
 	spansRight(v, 0, 0, w-1, right...)
 
+	// The place's primary actions come first and brightest; help is kept
+	// at the end whatever else has to give way, so the rest stays findable.
 	room := w - rw - 4
-	x := 1
+	var help *binding
+	var hs []binding
 	for _, b := range d.hints() {
-		pair := []span{{d.keyLabel(b), th.Key}, {" " + b.hint, th.Muted}}
+		if b.hint == "help" {
+			help = &b
+			continue
+		}
+		hs = append(hs, b)
+	}
+	pairOf := func(b binding) []span {
+		if b.primary {
+			return []span{{d.keyLabel(b), th.AccentStrong}, {" " + b.hint, th.Text}}
+		}
+		return []span{{d.keyLabel(b), th.Key}, {" " + b.hint, th.Muted}}
+	}
+	if help != nil {
+		room -= spansWidth(pairOf(*help)...) + 3
+	}
+	x := 1
+	for _, b := range hs {
+		pair := pairOf(b)
 		pw := spansWidth(pair...)
 		if x+pw > room {
 			break
 		}
 		spans(v, x, 0, pw, pair...)
 		x += pw + 3
+	}
+	if help != nil {
+		pair := pairOf(*help)
+		spans(v, x, 0, spansWidth(pair...), pair...)
 	}
 }

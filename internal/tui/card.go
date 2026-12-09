@@ -55,6 +55,7 @@ type cardView struct {
 	shares, cost, level field
 	focus               int
 	problem             string
+	added               bool // the position card follows adding the stock
 }
 
 func newCardView(d *Desk) *cardView {
@@ -93,19 +94,22 @@ func (d *Desk) openHelp() {
 	c.kind, c.scroll = cardHelp, 0
 }
 
-func (d *Desk) openPosition() {
+func (d *Desk) openPosition() { d.askPosition(d.symbol(), false) }
+
+// askPosition opens the position card for sym. added says it follows
+// adding sym, so the card asks whether you own any rather than assuming.
+func (d *Desk) askPosition(sym string, added bool) {
 	c := d.card
-	c.kind, c.sym, c.focus, c.problem = cardPosition, d.symbol(), 0, ""
+	c.kind, c.sym, c.focus, c.problem, c.added = cardPosition, sym, 0, "", added
 	c.shares = field{accept: numeric}
 	c.cost = field{accept: numeric}
+	// Only what you told cooked before is filled in: today's price as the
+	// price paid would quietly make every gain read zero.
 	if p, ok := d.st.Positions[c.sym]; ok {
 		c.shares.Set(trimFloat(p.Shares))
 		if p.Cost > 0 {
 			c.cost.Set(trimFloat(p.Cost))
 		}
-	} else if q, ok := d.quote(c.sym); ok {
-		c.cost.Set(priceAt(q.Price, decimals(q.Price)))
-		c.cost.Set(strings.ReplaceAll(c.cost.String(), ",", ""))
 	}
 }
 
@@ -139,6 +143,9 @@ func (c *cardView) want(w, h int) (int, int) {
 		cw := min(84, w-4)
 		return cw, min(len(c.aboutLines(cw-6))+5, h-2)
 	case cardPosition:
+		if c.added {
+			return min(66, w-4), min(16, h-2)
+		}
 		return min(62, w-4), min(13, h-2)
 	case cardAlert:
 		return min(62, w-4), min(11+len(c.alertsFor()), h-2)
@@ -159,10 +166,13 @@ func (c *cardView) Draw() {
 		return
 	}
 	title := map[cardKind]string{
-		cardSearch: "Find a symbol", cardReader: "The story", cardHelp: "Keys",
-		cardPosition: "What you hold of " + c.sym, cardAlert: "Alert me about " + c.sym,
+		cardSearch: "Add a stock", cardReader: "The story", cardHelp: "Keys",
+		cardPosition: "Your position in " + c.sym, cardAlert: "Alert me about " + c.sym,
 		cardAbout: "About " + c.sym,
 	}[c.kind]
+	if c.kind == cardPosition && c.added {
+		title = c.sym + " is on your list"
+	}
 	bx, by, bw := c.frame(w, h, title)
 	bh := h - by - 3
 	switch c.kind {
@@ -267,12 +277,12 @@ func (c *cardView) drawScrolled(x, y, w, h int, draw func(tv.TextCellWriter, int
 
 func (c *cardView) drawSearch(x, y, w, h int) {
 	d, th := c.d, c.d.th
-	c.query.draw(c, x, y, w, th.CardField, th.CardCaret, th.CardPlaceholder, "a ticker or a company name")
+	c.query.draw(c, x, y, w, th.CardField, th.CardCaret, th.CardPlaceholder, "a ticker or a company: NVDA, Netflix, BTC-USD")
 	c.typeable(tv.NewRect(x, y, w, 1))
 	row := y + 2
 	switch {
 	case strings.TrimSpace(c.query.String()) == "":
-		for i, l := range wrap("Type to search Yahoo Finance: stocks, funds, indices (^GSPC), crypto (BTC-USD), futures (GC=F) and currencies (EURUSD=X).", w) {
+		for i, l := range wrap("Type a ticker or a company name, then enter to add it. Next you can say how much of it you own. Stocks, funds, indices (^GSPC), crypto (BTC-USD), futures (GC=F) and currencies (EURUSD=X) all work.", w) {
 			text(c, x, row+i, l, th.CardMuted, w)
 		}
 		return
@@ -382,7 +392,18 @@ func withTyped(ms []feed.Match, q string) []feed.Match {
 
 func (c *cardView) drawPosition(x, y, w int) {
 	th := c.d.th
+	if c.added {
+		for _, l := range flow([]span{
+			{"Do you own any? ", th.CardStrong},
+			{"Enter your shares to track what they're worth and how you've done, or leave it blank to just watch.", th.CardMuted},
+		}, w) {
+			spans(c, x, y, w, l...)
+			y++
+		}
+		y++
+	}
 	labels := []string{"Shares", "Paid per share"}
+	hints := []string{"e.g. 10", "optional"}
 	fields := []*field{&c.shares, &c.cost}
 	for i, f := range fields {
 		la := th.CardMuted
@@ -394,7 +415,8 @@ func (c *cardView) drawPosition(x, y, w int) {
 		if c.focus == i {
 			caret = th.CardCaret
 		}
-		f.draw(c, x+17, y+i*2, min(w-17, 24), th.CardField, caret, th.CardPlaceholder, "")
+		f.draw(c, x+17, y+i*2, min(w-17, 24), th.CardField, caret, th.CardPlaceholder, hints[i])
+		c.typeable(tv.NewRect(x+17, y+i*2, min(w-17, 24), 1))
 	}
 	row := y + 5
 	if c.problem != "" {
@@ -415,7 +437,9 @@ func (c *cardView) drawPosition(x, y, w int) {
 		}
 		return
 	}
-	text(c, x, row, "Leave shares empty to forget the position.", th.CardMuted, w)
+	if _, held := c.d.st.Positions[c.sym]; held {
+		text(c, x, row, "Clear the shares to forget the position.", th.CardMuted, w)
+	}
 }
 
 func (c *cardView) alertsFor() []store.Alert {
@@ -615,10 +639,11 @@ func (c *cardView) bindings() []binding {
 			{keys: []string{"enter"}, hint: "add", run: func() {
 				m := c.results[c.resultSel]
 				c.close()
-				d.add(m.Symbol)
 				d.screen = screenDesk
+				d.add(m.Symbol)
+				d.askPosition(m.Symbol, true)
 			}, ok: has},
-			{keys: []string{"tab"}, hint: "look", run: func() {
+			{keys: []string{"tab"}, hint: "just look", run: func() {
 				m := c.results[c.resultSel]
 				c.close()
 				d.peekAt(m.Symbol)
@@ -658,10 +683,21 @@ func (c *cardView) bindings() []binding {
 			closeB,
 		}
 	case cardPosition:
+		save := "save"
+		if _, held := d.st.Positions[c.sym]; !held && strings.TrimSpace(c.shares.String()) == "" {
+			save = "done"
+			if c.added {
+				save = "just watch it"
+			}
+		}
+		esc := closeB
+		if c.added {
+			esc.hint = "skip"
+		}
 		return []binding{
-			{keys: []string{"enter"}, hint: "save", run: c.savePosition},
+			{keys: []string{"enter"}, hint: save, run: c.savePosition},
 			{keys: []string{"tab", "down", "up", "shift+tab"}, show: "tab", hint: "next field", run: func() { c.focus = 1 - c.focus }},
-			closeB,
+			esc,
 		}
 	case cardAlert:
 		return []binding{
@@ -731,10 +767,14 @@ func (c *cardView) savePosition() {
 		c.problem = "Those don't read as numbers."
 		return
 	}
-	if shares == 0 {
+	_, held := d.st.Positions[c.sym]
+	switch {
+	case shares == 0 && held:
 		delete(d.st.Positions, c.sym)
 		d.say("Forgot your " + c.sym + " position.")
-	} else {
+	case shares == 0:
+		// Nothing owned: watching is enough.
+	default:
 		d.st.Positions[c.sym] = store.Position{Shares: shares, Cost: cost}
 		d.say("Noted " + trimFloat(shares) + " " + c.sym + ".")
 	}

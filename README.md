@@ -11,6 +11,19 @@ cooked NFLX       # open on Netflix, adding it if it is new
 cooked --screen market
 ```
 
+## Getting started
+
+cooked opens on a starter watchlist. To make it yours:
+
+- **Add a stock:** press `a` (or click **+ Add a stock** under the list),
+  type a ticker or a company name, and press `enter`.
+- **Add what you own:** right after adding, cooked asks *Do you own any?*
+  Enter your shares and, if you like, the price you paid; leave it blank to
+  just watch. For a stock already on the list, select it and press `p`.
+  Your holdings total at the foot of the list, with today's gain and, where
+  you gave a price, your gain since you bought.
+- **Take one off:** select it and press `x` (`u` puts it back).
+
 ## The screens
 
 **The desk** is home. The watchlist runs down the left: price, the day's move
@@ -59,14 +72,13 @@ what is left to read stands out.
 | --- | --- |
 | `↑` `↓` / `j` `k` | move through the list, the headlines or the movers |
 | `tab` | move between the list, the chart and the news |
-| `/` | find a symbol: `enter` adds it, `tab` just looks |
-| `a` | add what you are looking at |
+| `a` (or `+`, `/`) | add a stock: `enter` adds it and asks what you own, `tab` just looks |
+| `p` | add or edit your position: shares and price paid |
 | `x` / `u` | take the selection off the list / put it back |
 | `s` | sort the list: your order, gainers first, losers first, A to Z |
 | `shift+↑` `shift+↓` / `K` `J` | move the selection up or down the list |
 | `1`–`8`, `[` `]`, `←` `→` | chart range |
 | `c` | chart style |
-| `p` | record what you hold of it: shares and price paid |
 | `!` | set a price alert; it fires once, with a bell and a desktop notice |
 | `i` | about the company: what it does, its sector, dividend and target |
 | `enter` | read a story's summary |

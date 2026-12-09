@@ -17,7 +17,8 @@ type watchView struct {
 	hands
 	d *Desk
 
-	rowH, listY, listH int // the list's geometry, for clicks and paging
+	rowH, listY, listH int     // the list's geometry, for clicks and paging
+	addRow, holdRow    tv.Rect // the add-a-stock row and the holdings prompt
 }
 
 func newWatchView(d *Desk) *watchView {
@@ -60,23 +61,29 @@ func (v *watchView) Draw() {
 	}
 	textRight(v, 0, 0, count, th.Faint, cw-2)
 
+	v.addRow, v.holdRow = tv.Rect{}, tv.Rect{}
 	foot := 0
 	hold := d.holdings()
-	if hold.count > 0 && h >= 14 {
+	switch {
+	case hold.count > 0 && h >= 14:
 		foot = 5
+	case hold.count == 0 && h >= 26 && !d.narrow:
+		foot = 4 // room to say what holdings are for
 	}
 	v.listY = 2
-	v.listH = h - v.listY - foot
+	// One row under the list always offers to add a stock.
+	v.listH = h - v.listY - foot - 1
 	syms := d.list()
 	if len(syms) == 0 {
 		v.rowH = 1
-		lines := wrap("Nothing on the stove yet. Press / to find a symbol to watch.", cw-4)
+		lines := wrap("Nothing on the stove yet. Add a stock to watch: press a, or click below.", cw-4)
 		for i, l := range lines {
 			if 2+i >= h {
 				break
 			}
 			text(v, 2, 2+i, l, th.Muted, cw-4)
 		}
+		v.drawAdd(2+len(lines)+1, cw)
 		return
 	}
 	v.rowH = 1
@@ -101,14 +108,20 @@ func (v *watchView) Draw() {
 	if d.top > 0 {
 		textRight(v, 0, v.listY-1, th.G.Up+" more", th.Faint, cw-2)
 	}
+	shown := min(len(syms)-d.top, per)
+	addY := v.listY + shown*v.rowH
+	v.drawAdd(addY, cw)
 	if d.top+per < len(syms) {
-		textRight(v, 0, v.listY+v.listH, th.G.Down+" more", th.Faint, cw-2)
+		textRight(v, 0, addY, th.G.Down+" more", th.Faint, cw-2)
 	}
-	if foot > 0 {
+	switch {
+	case foot > 0 && hold.count > 0:
 		v.drawHoldings(hold, h-foot, cw)
+	case foot > 0:
+		v.drawHoldingsPrompt(h-foot, cw)
 	}
 	// The markets fill the room the list leaves, above the holdings.
-	used := v.listY + min(len(syms), per)*v.rowH
+	used := addY + 1
 	if room := h - foot - used; room >= len(tape)+4 && !d.narrow {
 		v.drawMarkets(h-foot-len(tape)-2, cw)
 	}
@@ -116,6 +129,45 @@ func (v *watchView) Draw() {
 		if r := d.newsPane.Origin().Y - v.Origin().Y; r > 0 && r < h && th.G.VRule == "│" {
 			v.SetCell(w-1, r, "├", th.Rule)
 		}
+	}
+}
+
+// drawAdd is the row under the list that adds a stock: the way in for
+// anyone who has not found the key yet, and a click target besides.
+func (v *watchView) drawAdd(y, w int) {
+	th := v.d.th
+	if y >= v.Size().Y {
+		return
+	}
+	n := spans(v, 2, y, w-4,
+		span{"+ ", th.AccentStrong},
+		span{"Add a stock", th.Muted},
+		span{"   a", th.Key})
+	v.addRow = tv.NewRect(0, y, 2+n, 1)
+	v.clickable(v.addRow)
+}
+
+// drawHoldingsPrompt stands where holdings will total, saying how to get
+// them there.
+func (v *watchView) drawHoldingsPrompt(y, w int) {
+	d, th := v.d, v.d.th
+	hrule(v, 1, y, w-2, th.G.Rule, th.Rule)
+	text(v, 2, y+1, tracked("HOLDINGS"), th.Label, w-4)
+	sym := d.symbol()
+	lead := "Own some of these? Pick one and press "
+	if sym != "" {
+		lead = "Own some " + sym + "? Press "
+	}
+	lines := flow([]span{{lead, th.Faint}, {"p", th.Key}, {" to add your position; the total shows here.", th.Faint}}, w-4)
+	for i, l := range lines {
+		if i >= 2 {
+			break
+		}
+		spans(v, 2, y+2+i, w-4, l...)
+	}
+	v.holdRow = tv.NewRect(0, y+1, w, 3)
+	if sym != "" {
+		v.clickable(v.holdRow)
 	}
 }
 
@@ -285,6 +337,16 @@ func (v *watchView) HandleEvent(ev tv.Event) bool {
 		d.refresh()
 		return true
 	case tv.EvMouseDown:
+		if v.addRow.Contains(m.Where) {
+			d.startAdd()
+			d.refresh()
+			return true
+		}
+		if v.holdRow.Contains(m.Where) && d.symbol() != "" {
+			d.openPosition()
+			d.refresh()
+			return true
+		}
 		if m.Where.Y < v.listY || v.rowH == 0 {
 			return true
 		}

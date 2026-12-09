@@ -221,10 +221,12 @@ func TestPositionCard(t *testing.T) {
 	d, _ := testDesk(t, "AAPL")
 	d.quotes["AAPL"] = feed.Quote{Symbol: "AAPL", Price: 100, PrevClose: 98}
 	d.openPosition()
-	if d.card.cost.String() != "100.00" {
-		t.Fatalf("cost starts at %q", d.card.cost.String())
+	if d.card.cost.String() != "" {
+		t.Fatalf("a new position's cost should start empty, not %q", d.card.cost.String())
 	}
 	d.card.paste("1,000")
+	d.card.key("tab", tv.KeyEvent{})
+	d.card.paste("100")
 	d.card.key("enter", tv.KeyEvent{})
 	p := d.st.Positions["AAPL"]
 	if p.Shares != 1000 || p.Cost != 100 {
@@ -266,14 +268,74 @@ func TestSearchCardAddsAndPeeks(t *testing.T) {
 		t.Fatalf("results %+v", d.card.results)
 	}
 	d.card.key("enter", tv.KeyEvent{})
-	if !d.watching("AAPL") || d.card.kind != cardNone {
-		t.Fatal("enter did not add")
+	if !d.watching("AAPL") || d.card.kind != cardPosition || !d.card.added || d.card.sym != "AAPL" {
+		t.Fatalf("enter should add and then ask what you own: kind %v added %v", d.card.kind, d.card.added)
+	}
+	// Enter with nothing typed: just watch it.
+	d.card.key("ctrl+u", tv.KeyEvent{})
+	d.card.key("enter", tv.KeyEvent{})
+	if d.card.kind != cardNone || len(d.st.Positions) != 0 {
+		t.Fatalf("watching only: card %v positions %v", d.card.kind, d.st.Positions)
 	}
 	d.openSearch("aap")
 	d.card.key("down", tv.KeyEvent{}) // AAPL is listed now; the next one is not
 	d.card.key("tab", tv.KeyEvent{})
 	if d.peek != "AAPU" || d.watching("AAPU") {
 		t.Fatalf("tab peeked at %q", d.peek)
+	}
+}
+
+func TestAddingAStockWithAPosition(t *testing.T) {
+	d, _ := testDesk(t, "MSFT")
+	// The way in is first in the footer, called what it is.
+	hs := d.hints()
+	if len(hs) < 2 || hs[0].hint != "add stock" || !hs[0].primary || hs[1].hint != "add position" {
+		t.Fatalf("footer starts %q, %q", hs[0].hint, hs[1].hint)
+	}
+	d.dispatch(d.bindings(), "a")
+	if d.card.kind != cardSearch {
+		t.Fatal("a did not open the add card")
+	}
+	d.card.paste("aapl")
+	d.card.key("enter", tv.KeyEvent{})
+	d.card.paste("10")
+	d.card.key("tab", tv.KeyEvent{})
+	d.card.key("ctrl+u", tv.KeyEvent{})
+	d.card.paste("150")
+	d.card.key("enter", tv.KeyEvent{})
+	if p := d.st.Positions["AAPL"]; p.Shares != 10 || p.Cost != 150 || !d.watching("AAPL") || d.symbol() != "AAPL" {
+		t.Fatalf("position %+v watching %v showing %q", p, d.watching("AAPL"), d.symbol())
+	}
+	if hs := d.hints(); hs[1].hint != "edit position" {
+		t.Fatalf("held stock should offer to edit, got %q", hs[1].hint)
+	}
+	// Adding what you are peeking at goes straight to the question.
+	d.peekAt("NVDA")
+	if hs := d.hints(); hs[0].hint != "add NVDA" {
+		t.Fatalf("peek hint %q", hs[0].hint)
+	}
+	d.dispatch(d.bindings(), "a")
+	if !d.watching("NVDA") || d.card.kind != cardPosition || d.card.sym != "NVDA" {
+		t.Fatal("a while peeking should add it and ask what you own")
+	}
+	d.card.key("esc", tv.KeyEvent{})
+	if d.card.kind != cardNone || !d.watching("NVDA") {
+		t.Fatal("skipping the question keeps the stock")
+	}
+}
+
+func TestFooterAlwaysKeepsHelp(t *testing.T) {
+	d, _ := testDesk(t, "AAPL")
+	d.root.SetBounds(tv.NewRect(0, 0, 60, 20))
+	d.refresh()
+	d.root.Layout()
+	d.footer.Draw()
+	row := ""
+	for x := 0; x < 60; x++ {
+		row += d.footer.ScreenBuffer()[x].Content
+	}
+	if !strings.Contains(row, "add stock") || !strings.Contains(row, "help") {
+		t.Fatalf("a 60-column footer reads %q", row)
 	}
 }
 
@@ -497,5 +559,21 @@ func TestQuotesAskedForWhileOutGoAgain(t *testing.T) {
 	d.fetchQuotes()
 	if !d.quotesAgain || !d.lastQuotes.Equal(d.now()) {
 		t.Fatalf("again %v, last %v", d.quotesAgain, d.lastQuotes)
+	}
+}
+
+func TestClickingAddAStock(t *testing.T) {
+	d, _ := testDesk(t, "AAPL", "MSFT")
+	d.root.SetBounds(tv.NewRect(0, 0, 150, 42))
+	d.refresh()
+	d.root.Layout()
+	d.watch.Draw()
+	r := d.watch.addRow
+	if r.Width() == 0 {
+		t.Fatal("no add row drawn")
+	}
+	d.watch.HandleEvent(tv.MouseDownEvent{MouseEvent: tv.MouseEvent{Where: r.Origin, Buttons: tv.MbLeftButton}})
+	if d.card.kind != cardSearch {
+		t.Fatalf("clicking the add row opened %v", d.card.kind)
 	}
 }

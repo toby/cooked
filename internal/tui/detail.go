@@ -24,6 +24,7 @@ type detailView struct {
 	geom      chartGeom
 	chartRect tv.Rect
 	tabRects  []tv.Rect
+	ownRect   tv.Rect // the "own some?" prompt, a click target
 }
 
 func newDetailView(d *Desk) *detailView {
@@ -39,6 +40,7 @@ func (v *detailView) Draw() {
 	v.geom = chartGeom{}
 	v.chartRect = tv.NewRect(0, 0, 0, 0)
 	v.tabRects = v.tabRects[:0]
+	v.ownRect = tv.Rect{}
 	v.forget()
 	if w <= 4 || h <= 2 {
 		return
@@ -128,6 +130,15 @@ func (v *detailView) Draw() {
 			spans(v, bx, y+2, cw-bw-3, ext...)
 		} else if p, ok := d.st.Positions[sym]; ok && p.Shares != 0 {
 			spans(v, bx, y+2, cw-bw-3, v.holdingLine(q, p, true)...)
+		} else if q.Type != "INDEX" {
+			// Say, where the holding would be, that it can be.
+			prompt := []span{{"Own some? ", th.Faint}, {"p", th.Key}, {" adds your position", th.Faint}}
+			if d.peek != "" {
+				prompt = []span{{"Watch it? ", th.Faint}, {"a", th.Key}, {" adds it to your list", th.Faint}}
+			}
+			n := spans(v, bx, y+2, cw-bw-3, prompt...)
+			v.ownRect = tv.NewRect(bx, y+2, n, 1)
+			v.clickable(v.ownRect)
 		}
 		y += 4
 	} else {
@@ -605,6 +616,15 @@ func (v *detailView) HandleEvent(ev tv.Event) bool {
 		}
 		return false
 	case tv.EvMouseDown:
+		if v.ownRect.Contains(m.Where) {
+			if d.peek != "" {
+				d.startAdd()
+			} else {
+				d.openPosition()
+			}
+			d.refresh()
+			return true
+		}
 		for i, r := range v.tabRects {
 			if r.Contains(m.Where) {
 				d.setRange(i)
