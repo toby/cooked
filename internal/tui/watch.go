@@ -242,8 +242,11 @@ func (v *watchView) drawSpark(q feed.Quote, x, y, w, h int) {
 func (v *watchView) drawHoldings(hold holdings, y, w int) {
 	th := v.d.th
 	hrule(v, 1, y, w-2, th.G.Rule, th.Rule)
-	text(v, 2, y+1, tracked("HOLDINGS"), th.Label, w-4)
-	textRight(v, 0, y+1, money(hold.value), th.Strong, w-2)
+	n := text(v, 2, y+1, tracked("HOLDINGS"), th.Label, w-4)
+	if hold.others > 0 {
+		text(v, 2+n+2, y+1, "+"+itoa(hold.others)+" other currency", th.Faint, w-n-6-tv.MeasureText(moneyIn(hold.value, hold.currency)))
+	}
+	textRight(v, 0, y+1, moneyIn(hold.value, hold.currency), th.Strong, w-2)
 	row := func(yy int, label string, amt, base float64) {
 		text(v, 2, yy, label, th.Muted, 10)
 		p := 0.0
@@ -251,7 +254,7 @@ func (v *watchView) drawHoldings(hold holdings, y, w int) {
 			p = amt / base * 100
 		}
 		spansRight(v, 0, yy, w-2,
-			span{signedMoney(amt), th.Move(amt)},
+			span{signedMoneyIn(amt, hold.currency), th.Move(amt)},
 			span{"  ", th.Muted},
 			span{pct(p), th.Move(amt)})
 	}

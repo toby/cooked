@@ -257,25 +257,39 @@ func compact(v float64) string {
 	return sign + strconv.FormatFloat(a, 'f', places, 64) + unit
 }
 
-// money formats a sum of money: $3,515.40, or compact past a million.
-func money(v float64) string {
+// money formats a sum of dollars: $3,515.40, or compact past a million.
+func money(v float64) string { return moneyIn(v, "USD") }
+
+// signedMoney is money with an explicit plus.
+func signedMoney(v float64) string { return signedMoneyIn(v, "USD") }
+
+// currencySigns are the currencies with a sign of their own; the rest are
+// written with their code.
+var currencySigns = map[string]string{"USD": "$", "EUR": "€", "GBP": "£", "JPY": "¥", "": "$"}
+
+// moneyIn formats a sum in a currency: $3,515.40, €12.00, CAD 80.10.
+func moneyIn(v float64, cur string) string {
 	sign := ""
 	if v < 0 {
 		sign = minus
 	}
+	mark, ok := currencySigns[cur]
+	if !ok {
+		mark = cur + " "
+	}
 	a := math.Abs(v)
 	if a >= 1e6 {
-		return sign + "$" + compact(a)
+		return sign + mark + compact(a)
 	}
-	return sign + "$" + priceAt(a, 2)
+	return sign + mark + priceAt(a, 2)
 }
 
-// signedMoney is money with an explicit plus.
-func signedMoney(v float64) string {
+// signedMoneyIn is moneyIn with an explicit plus.
+func signedMoneyIn(v float64, cur string) string {
 	if v > 0 {
-		return "+" + money(v)
+		return "+" + moneyIn(v, cur)
 	}
-	return money(v)
+	return moneyIn(v, cur)
 }
 
 // ago says how long ago t was, briefly: now, 4m, 2h, 3d, 5w.

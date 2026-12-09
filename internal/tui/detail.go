@@ -558,15 +558,15 @@ func (v *detailView) holdingLine(q feed.Quote, p store.Position, short bool) []s
 	out = append(out,
 		span{trimFloat(p.Shares) + " shares", th.Info},
 		span{" " + th.G.Dot + " worth ", th.Muted},
-		span{money(worth), th.Text},
+		span{moneyIn(worth, q.Currency), th.Text},
 		span{" " + th.G.Dot + " today ", th.Muted},
-		span{signedMoney(day), th.Move(day)},
+		span{signedMoneyIn(day, q.Currency), th.Move(day)},
 	)
 	if p.Cost > 0 && !short {
 		gain := worth - p.Shares*p.Cost
 		out = append(out,
 			span{" " + th.G.Dot + " since bought at " + price(p.Cost) + " ", th.Muted},
-			span{signedMoney(gain) + " " + pct(gain/(p.Shares*p.Cost)*100), th.Move(gain)})
+			span{signedMoneyIn(gain, q.Currency) + " " + pct(gain/(p.Shares*p.Cost)*100), th.Move(gain)})
 	}
 	return out
 }

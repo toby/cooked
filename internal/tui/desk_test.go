@@ -238,6 +238,23 @@ func TestPositionCard(t *testing.T) {
 	}
 }
 
+func TestHoldingsDoNotMixCurrencies(t *testing.T) {
+	d, _ := testDesk(t, "AAPL", "MSFT", "SHOP.TO")
+	d.quotes = map[string]feed.Quote{
+		"AAPL":    {Symbol: "AAPL", Price: 100, PrevClose: 100, Currency: "USD"},
+		"MSFT":    {Symbol: "MSFT", Price: 200, PrevClose: 190, Currency: "USD"},
+		"SHOP.TO": {Symbol: "SHOP.TO", Price: 50, PrevClose: 50, Currency: "CAD"},
+	}
+	d.st.Positions = map[string]store.Position{"AAPL": {Shares: 1}, "MSFT": {Shares: 1}, "SHOP.TO": {Shares: 10}}
+	h := d.holdings()
+	if h.currency != "USD" || h.value != 300 || h.day != 10 || h.others != 1 {
+		t.Fatalf("holdings %+v", h)
+	}
+	if got := moneyIn(1234.5, "CAD"); got != "CAD 1,234.50" {
+		t.Fatalf("CAD: %q", got)
+	}
+}
+
 func TestSearchCardAddsAndPeeks(t *testing.T) {
 	d, _ := testDesk(t, "MSFT")
 	d.openSearch("")

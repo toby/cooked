@@ -604,21 +604,44 @@ func (d *Desk) flashFade(sym string) (float64, bool) {
 type holdings struct {
 	value, day, cost float64
 	count            int
+	currency         string
+	others           int // positions in other currencies, not in the sums
 }
 
+// holdings totals what you hold in the currency most of it is in; holdings
+// in other currencies are counted, not added, since adding dollars to
+// euros would be wrong.
 func (d *Desk) holdings() holdings {
-	var h holdings
+	by := map[string]*holdings{}
 	for sym, p := range d.st.Positions {
 		q, ok := d.quote(sym)
 		if !ok || p.Shares == 0 || q.Price == 0 {
 			continue
+		}
+		cur := q.Currency
+		if cur == "" {
+			cur = "USD"
+		}
+		h := by[cur]
+		if h == nil {
+			h = &holdings{currency: cur}
+			by[cur] = h
 		}
 		h.count++
 		h.value += p.Shares * q.Price
 		h.day += p.Shares * q.Change()
 		h.cost += p.Shares * p.Cost
 	}
-	return h
+	var best holdings
+	total := 0
+	for _, h := range by {
+		total += h.count
+		if h.count > best.count || (h.count == best.count && h.currency == "USD") {
+			best = *h
+		}
+	}
+	best.others = total - best.count
+	return best
 }
 
 // farewell is what cooked prints on the way out, so the day's tally
@@ -659,7 +682,7 @@ func (d *Desk) farewell() string {
 	line := "Your watchlist is " + mood + ": " + pct(avg) + " on average, " +
 		plural(up, "up") + ", " + plural(down, "down") + "."
 	if h := d.holdings(); h.count > 0 {
-		line += " Holdings " + money(h.value) + ", " + signedMoney(h.day) + " today."
+		line += " Holdings " + moneyIn(h.value, h.currency) + ", " + signedMoneyIn(h.day, h.currency) + " today."
 	}
 	return line
 }

@@ -399,10 +399,10 @@ func (c *cardView) drawPosition(x, y, w int) {
 	cost, _ := parseNumber(c.cost.String())
 	if q, ok := c.d.quote(c.sym); ok && shares > 0 {
 		worth := shares * q.Price
-		parts := []span{{"Worth " + money(worth) + " now", th.Card}}
+		parts := []span{{"Worth " + moneyIn(worth, q.Currency) + " now", th.Card}}
 		if cost > 0 {
 			gain := worth - shares*cost
-			parts = append(parts, span{", ", th.Card}, span{signedMoney(gain) + " " + pct(gain/(shares*cost)*100), th.CardMove(gain)}, span{" since you bought", th.Card})
+			parts = append(parts, span{", ", th.Card}, span{signedMoneyIn(gain, q.Currency) + " " + pct(gain/(shares*cost)*100), th.CardMove(gain)}, span{" since you bought", th.Card})
 		}
 		for i, l := range flow(parts, w) {
 			spans(c, x, row+i, w, l...)
