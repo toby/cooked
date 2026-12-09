@@ -138,6 +138,7 @@ type Desk struct {
 
 	quotes   map[string]feed.Quote
 	seen     map[string]bool // stories looked at, by storyKey
+	read     map[string]bool // stories opened, by storyKey
 	flashes  map[string]flash
 	series   map[string]seriesEntry
 	news     map[string]newsEntry
@@ -174,6 +175,7 @@ func NewDesk(app *ui.Application, th *Theme, client *feed.Client, st *store.Stor
 		news:     map[string]newsEntry{},
 		profiles: map[string]profileEntry{},
 		seen:     map[string]bool{},
+		read:     map[string]bool{},
 		inflight: map[string]bool{},
 	}
 	if d.st.Positions == nil {

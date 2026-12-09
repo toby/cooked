@@ -78,6 +78,7 @@ func (d *Desk) openSearch(q string) {
 
 func (d *Desk) openReader(a feed.Article) {
 	d.markSeen([]feed.Article{a})
+	d.read[storyKey(a)] = true
 	c := d.card
 	c.kind, c.article, c.scroll = cardReader, a, 0
 }

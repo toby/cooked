@@ -361,6 +361,12 @@ func (th *Theme) Tag(up bool) tv.StyleAttr {
 	return tv.MakeStyleAttr(th.t.ink.color(), hue.color()).WithTextAttr(tv.AttrBold)
 }
 
+// Band is the soft ground behind a selected story: the text's own colour,
+// barely there.
+func (th *Theme) Band() tv.Color {
+	return mix(th.bg, th.t.flour, 0.09).color()
+}
+
 // Wash is the faint tint under a chart's line: the move's hue mixed into
 // the background at alpha.
 func (th *Theme) Wash(up bool, alpha float64) tv.Color {

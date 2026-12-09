@@ -44,8 +44,14 @@ euro; the day's gainers, losers and most active; what people are looking up;
 who reports earnings; and the top stories.
 
 **The wire** (`n`) is every headline about everything you watch, newest
-first, each tagged with the tickers it touches and how they are doing, with
-the selected story's summary alongside.
+first and grouped by day, each tagged with which of your tickers it touches,
+with the selected story's summary alongside.
+
+Headlines everywhere are set to be scanned: the time in a quiet gutter, the
+headline in a column no wider than reads comfortably (about seventy
+characters, wrapped lines hanging under the first), and the source and
+your tickers at one fixed place beside it. A story you have opened dims, so
+what is left to read stands out.
 
 ## Keys
 

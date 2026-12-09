@@ -80,110 +80,6 @@ func flow(parts []span, width int) [][]span {
 	return lines
 }
 
-// story is one article laid out for a list.
-type story struct {
-	index int
-	lines [][]span
-}
-
-// layoutStories lays out headlines: when it was, the title, who wrote it,
-// and the tickers it is about, wrapped under the title.
-func (d *Desk) layoutStories(arts []feed.Article, width int, tickers bool) []story {
-	th := d.th
-	out := make([]story, 0, len(arts))
-	for i, a := range arts {
-		parts := []span{{a.Title, th.Text}}
-		if a.Publisher != "" {
-			parts = append(parts, span{"  " + a.Publisher, th.Info})
-		}
-		if tickers {
-			for j, s := range a.Symbols {
-				if j >= 4 {
-					break
-				}
-				attr := th.Faint
-				label := s
-				if q, ok := d.quotes[s]; ok {
-					attr = th.Move(q.Change())
-					label = s + " " + th.Arrow(q.Change()) + pctAbs(q.ChangePct())
-				}
-				sep := "  "
-				if j > 0 {
-					sep = "   "
-				}
-				parts = append(parts, span{sep + strings.ReplaceAll(label, " ", " "), attr})
-			}
-		}
-		out = append(out, story{index: i, lines: flow(parts, width)})
-	}
-	return out
-}
-
-// drawStories draws a list of laid-out stories from the one at *top, keeping
-// sel in view, and returns where each visible story landed.
-func (d *Desk) drawStories(w tv.TextCellWriter, x, y, width, height int, arts []feed.Article, stories []story, sel int, top *int, focused, dots bool) []tv.Rect {
-	th := d.th
-	if len(stories) == 0 || height <= 0 {
-		return nil
-	}
-	sel = max(0, min(sel, len(stories)-1))
-	// Scroll so the selection is wholly in view.
-	if sel < *top {
-		*top = sel
-	}
-	for {
-		rows := 0
-		for i := *top; i <= sel; i++ {
-			rows += len(stories[i].lines)
-		}
-		if rows <= height || *top >= sel {
-			break
-		}
-		*top++
-	}
-	*top = max(0, min(*top, len(stories)-1))
-
-	hits := make([]tv.Rect, len(stories))
-	row := y
-	now := d.now()
-	for i := *top; i < len(stories) && row < y+height; i++ {
-		s := stories[i]
-		a := arts[s.index]
-		on := i == sel && focused
-		for j, line := range s.lines {
-			if row >= y+height {
-				break
-			}
-			if on {
-				w.SetCell(x, row, th.G.Bar, th.Accent)
-			}
-			if j == 0 {
-				when := ago(a.Time, now)
-				textRight(w, x+1, row, when, th.Faint, 4)
-				if dots && d.fresh(a) {
-					// New since you looked: a dot ahead of the time.
-					dx := x + 4 - tv.MeasureText(when)
-					if dx <= x {
-						dx = x + 5
-					}
-					w.SetCell(dx, row, "•", th.AccentStrong)
-				}
-			}
-			if on {
-				for k := range line {
-					if line[k].a == th.Text {
-						line[k].a = th.Strong
-					}
-				}
-			}
-			spans(w, x+6, row, width-6, line...)
-			row++
-		}
-		hits[i] = tv.NewRect(x, row-len(s.lines), width, len(s.lines))
-	}
-	return hits
-}
-
 // newsView is the desk's headlines for the selected symbol.
 type newsView struct {
 	*ui.BaseView
@@ -218,9 +114,16 @@ func (v *newsView) Draw() {
 	}
 	n := text(v, 2, 0, " "+tracked("NEWS")+" ", label, w-4)
 	if sym != "" {
-		text(v, 2+n, 0, sym+" ", th.Muted, w-4-n)
+		n += text(v, 2+n, 0, sym+" ", th.Muted, w-4-n)
 	}
 	e, ok := d.news[sym]
+	if ok && len(e.arts) > 0 {
+		count := " " + plural(len(e.arts), "stories") + " "
+		if len(e.arts) == 1 {
+			count = " 1 story "
+		}
+		text(v, 2+n+1, 0, count, th.Faint, w-n-6)
+	}
 	switch {
 	case sym == "":
 		return
@@ -239,9 +142,14 @@ func (v *newsView) Draw() {
 	if !e.fetched.IsZero() {
 		textRight(v, 0, 0, " "+agoLong(e.fetched, d.now())+" ", th.Faint, w-2)
 	}
-	stories := d.layoutStories(e.arts, w-8, false)
-	d.newsSel = max(0, min(d.newsSel, len(stories)-1))
-	v.hits = d.drawStories(v, 1, 1, w-2, h-1, e.arts, stories, d.newsSel, &v.top, d.zone == zoneNews, true)
+	d.newsSel = max(0, min(d.newsSel, len(e.arts)-1))
+	o := storyOpts{focused: d.zone == zoneNews, dots: true}
+	rows, first, last := d.layoutStories(e.arts, w-2, d.newsSel, o)
+	sel := d.newsSel
+	if !o.focused {
+		sel = -1
+	}
+	v.hits = d.drawStoryRows(v, 1, 1, w-2, h-1, rows, first, last, sel, &v.top)
 	v.forget()
 	for _, r := range v.hits {
 		v.clickable(r)
@@ -328,19 +236,25 @@ func (v *wireView) Draw() {
 	listW := w - 2
 	preview := w >= 110
 	if preview {
-		listW = w * 58 / 100
+		listW = min(w*60/100, storyGeometry(1000).headX+measure+3+22+1)
 	}
-	stories := d.layoutStories(arts, listW-8, true)
 	d.wireSel = max(0, min(d.wireSel, len(arts)-1))
-	v.hits = d.drawStories(v, 1, 2, listW, h-2, arts, stories, d.wireSel, &v.top, true, true)
+	rows, first, last := d.layoutStories(arts, listW, d.wireSel, storyOpts{focused: true, dots: true, roomy: true, tickers: true})
+	v.hits = d.drawStoryRows(v, 1, 2, listW, h-2, rows, first, last, d.wireSel, &v.top)
 	v.forget()
 	for _, r := range v.hits {
 		v.clickable(r)
 	}
 	if preview {
-		px := listW + 2
+		px := listW + 3
 		vrule(v, px, 2, h-2, th.G.VRule, th.Rule)
-		d.drawArticle(v, arts[d.wireSel], px+3, 2, w-px-5, h-2, false)
+		pw := min(w-px-5, measure)
+		used := d.drawArticle(v, arts[d.wireSel], px+3, 2, pw, h-3, false)
+		if 2+used+1 < h {
+			spans(v, px+3, 2+used+1, pw,
+				span{"enter", th.Key}, span{" reads it   ", th.Faint},
+				span{"o", th.Key}, span{" opens it in your browser", th.Faint})
+		}
 	}
 }
 
@@ -378,13 +292,15 @@ func (v *wireView) HandleEvent(ev tv.Event) bool {
 }
 
 // drawArticle sets out one story in full: headline, byline, the tickers it
-// touches and how they are doing, its summary, and its link. onPaper draws
-// it in a card's colours.
+// touches and how they are doing, its summary, and its link, each line no
+// longer than reads comfortably. onPaper draws it in a card's colours. It
+// returns the rows it used.
 func (d *Desk) drawArticle(w tv.TextCellWriter, a feed.Article, x, y, width, height int, onPaper bool) int {
 	th := d.th
-	strong, text_, muted, info, link := th.Strong, th.Text, th.Muted, th.Info, th.Link
+	width = min(width, measure)
+	strong, body, muted, faint, link := th.Strong, th.Text, th.Muted, th.Faint, th.Link
 	if onPaper {
-		strong, text_, muted, info, link = th.CardStrong, th.Card, th.CardMuted, th.CardMuted, th.CardMuted.WithTextAttr(tv.AttrUnderline)
+		strong, body, muted, faint, link = th.CardStrong, th.Card, th.CardMuted, th.CardMuted, th.CardMuted.WithTextAttr(tv.AttrUnderline)
 	}
 	row := y
 	put := func(lines [][]span) {
@@ -398,44 +314,62 @@ func (d *Desk) drawArticle(w tv.TextCellWriter, a feed.Article, x, y, width, hei
 	}
 	put(flow([]span{{a.Title, strong}}, width))
 	row++
-	by := []span{}
-	if a.Publisher != "" {
-		by = append(by, span{a.Publisher, info.WithTextAttr(tv.AttrBold)})
+	var by []span
+	if p := feed.Masthead(a.Publisher); p != "" {
+		by = append(by, span{p, muted.WithTextAttr(tv.AttrBold)})
 	}
 	if !a.Time.IsZero() {
 		if len(by) > 0 {
 			by = append(by, span{"  " + th.G.Dot + "  ", muted})
 		}
-		by = append(by, span{a.Time.In(time.Local).Format("Mon Jan 2, 15:04") + " (" + agoLong(a.Time, d.now()) + ")", muted})
+		by = append(by, span{a.Time.In(time.Local).Format("Mon Jan 2, 15:04"), muted},
+			span{"  " + th.G.Dot + "  " + agoLong(a.Time, d.now()), muted})
 	}
 	put(flow(by, width))
-	if len(a.Symbols) > 0 {
-		var ts []span
-		for i, s := range a.Symbols {
-			if i > 0 {
-				ts = append(ts, span{"   ", muted})
-			}
-			attr := strong
-			label := s
-			if q, ok := d.quotes[s]; ok {
-				label += " " + th.Arrow(q.Change()) + pctAbs(q.ChangePct())
-				attr = th.Move(q.Change())
-				if onPaper {
-					attr = th.CardMove(q.Change())
-				}
-			}
-			ts = append(ts, span{strings.ReplaceAll(label, " ", " "), attr})
+
+	// Your tickers lead, with how they are doing; the rest are named
+	// quietly after them.
+	var yours, others []span
+	var also []string
+	for _, s := range a.Symbols {
+		q, quoted := d.quotes[s]
+		if !d.watching(s) && s != d.peek {
+			also = append(also, s)
+			continue
 		}
-		put(flow(ts, width))
+		if len(yours) > 0 {
+			yours = append(yours, span{"    ", muted})
+		}
+		label, attr := s, strong
+		if quoted {
+			label += "\u00a0" + th.Arrow(q.Change()) + "\u00a0" + pctAbs(q.ChangePct())
+			attr = th.Move(q.Change())
+			if onPaper {
+				attr = th.CardMove(q.Change())
+			}
+		}
+		yours = append(yours, span{label, attr})
+	}
+	if len(also) > 0 {
+		lead := "Also "
+		if len(yours) == 0 {
+			lead = "About "
+		}
+		others = []span{{lead + strings.Join(also, ", "), faint}}
+	}
+	if len(yours) > 0 || len(others) > 0 {
+		row++
+		put(flow(yours, width))
+		put(flow(others, width))
 	}
 	row++
 	summary := a.Summary
 	if summary == "" {
-		summary = "No summary came with this story. o opens it in your browser."
+		summary = "No summary came with this story."
 	}
-	put(flow([]span{{summary, text_}}, width))
-	row++
+	put(flow([]span{{summary, body}}, width))
 	if a.Link != "" {
+		row++
 		put(flow([]span{{a.Link, link}}, width))
 	}
 	return row - y

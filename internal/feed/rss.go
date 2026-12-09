@@ -109,6 +109,78 @@ var knownPublishers = map[string]string{
 	"techcrunch.com":      "TechCrunch",
 }
 
+// Masthead writes a publisher's name the way the publication does, so a
+// list of sources reads evenly: "USA TODAY" as USA Today, "GuruFocus.com"
+// as GuruFocus, "247wallst.com" as 24/7 Wall St.
+func Masthead(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	lower := strings.ToLower(p)
+	if !strings.Contains(p, " ") && strings.Contains(p, ".") {
+		host := strings.TrimPrefix(lower, "www.")
+		if m, ok := knownPublishers[host]; ok {
+			return m
+		}
+		if m, ok := mastheads[host]; ok {
+			return m
+		}
+		for _, tld := range []string{".com", ".net", ".org", ".io", ".co"} {
+			if strings.HasSuffix(lower, tld) {
+				p = p[:len(p)-len(tld)]
+				break
+			}
+		}
+		if m, ok := mastheads[strings.ToLower(p)]; ok {
+			return m
+		}
+		if p == strings.ToLower(p) {
+			return strings.ToUpper(p[:1]) + p[1:] // a bare domain: at least a capital
+		}
+	}
+	if m, ok := mastheads[strings.ToLower(p)]; ok {
+		return m
+	}
+	// Shouting names are set in title case, keeping short acronyms.
+	if p == strings.ToUpper(p) && strings.ToLower(p) != p {
+		words := strings.Fields(p)
+		for i, w := range words {
+			if len(w) > 3 {
+				words[i] = w[:1] + strings.ToLower(w[1:])
+			}
+		}
+		p = strings.Join(words, " ")
+	}
+	return p
+}
+
+// mastheads are names that neither a domain nor title case gets right.
+var mastheads = map[string]string{
+	"247wallst":          "24/7 Wall St.",
+	"247wallst.com":      "24/7 Wall St.",
+	"usa today":          "USA Today",
+	"gurufocus":          "GuruFocus",
+	"tipranks":           "TipRanks",
+	"thestreet":          "TheStreet",
+	"benzinga":           "Benzinga",
+	"investorplace":      "InvestorPlace",
+	"marketbeat":         "MarketBeat",
+	"zacks":              "Zacks",
+	"globenewswire":      "GlobeNewswire",
+	"prnewswire":         "PR Newswire",
+	"businesswire":       "Business Wire",
+	"cnbc":               "CNBC",
+	"tikr":               "TIKR",
+	"beincrypto":         "BeInCrypto",
+	"unchainedcrypto":    "Unchained",
+	"coindesk":           "CoinDesk",
+	"videos.coindesk":    "CoinDesk",
+	"proactiveinvestors": "Proactive Investors",
+	"barrons":            "Barron's",
+	"insidermonkey":      "Insider Monkey",
+}
+
 func publisherFromLink(link string) string {
 	u, err := url.Parse(link)
 	if err != nil || u.Host == "" {

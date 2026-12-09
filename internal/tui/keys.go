@@ -255,7 +255,7 @@ func (d *Desk) newsBindings() []binding {
 		{keys: []string{"home", "g"}, run: func() { d.newsSel = 0 }, ok: has},
 		{keys: []string{"end", "G"}, run: func() { d.newsSel = len(arts()) - 1 }, ok: has},
 		{keys: []string{"enter"}, hint: "read", title: "Read the story's summary", run: func() { d.openReader(cur()) }, ok: has},
-		{keys: []string{"o"}, hint: "open", title: "Open the story in a browser", run: func() { d.openURL(cur().Link) }, ok: has},
+		{keys: []string{"o"}, hint: "open", title: "Open the story in a browser", run: func() { d.openStory(cur()) }, ok: has},
 		{keys: []string{"y"}, title: "Copy the story's link", run: func() { d.copy(cur().Link, "Copied the link.") }, ok: has},
 		{keys: []string{"esc"}, run: func() { d.zone = zoneWatch }},
 	}
@@ -291,7 +291,7 @@ func (d *Desk) wireBindings() []binding {
 		{keys: []string{"home", "g"}, run: func() { d.wireSel = 0 }, ok: has},
 		{keys: []string{"end", "G"}, run: func() { d.wireSel = len(arts()) - 1 }, ok: has},
 		{keys: []string{"enter"}, hint: "read", title: "Read the story's summary", run: func() { d.openReader(cur()) }, ok: has},
-		{keys: []string{"o"}, hint: "open", title: "Open the story in a browser", run: func() { d.openURL(cur().Link) }, ok: has},
+		{keys: []string{"o"}, hint: "open", title: "Open the story in a browser", run: func() { d.openStory(cur()) }, ok: has},
 		{keys: []string{"y"}, title: "Copy the story's link", run: func() { d.copy(cur().Link, "Copied the link.") }, ok: has},
 		{keys: []string{"t"}, hint: "ticker", title: "Look at the story's first ticker", run: func() {
 			if a := cur(); len(a.Symbols) > 0 {
@@ -377,6 +377,13 @@ func (d *Desk) openURL(u string) {
 	}
 	go cmd.Wait() // reap it, so no process lingers per link
 	d.say("Opened in your browser.")
+}
+
+// openStory opens a story in the browser and counts it as read.
+func (d *Desk) openStory(a feed.Article) {
+	d.markSeen([]feed.Article{a})
+	d.read[storyKey(a)] = true
+	d.openURL(a.Link)
 }
 
 // copy puts s on the clipboard.

@@ -95,7 +95,7 @@ func (v *marketView) open() {
 		return
 	}
 	if d.mkt.col == 3 && d.mkt.row < len(d.mkt.stories) {
-		d.openURL(d.mkt.stories[d.mkt.row].Link)
+		d.openStory(d.mkt.stories[d.mkt.row])
 	}
 }
 
@@ -178,12 +178,12 @@ func (v *marketView) Draw() {
 		arts := d.mkt.stories
 		switch {
 		case len(arts) > 0:
-			stories := d.layoutStories(arts, storyW-7, false)
 			sel := d.mkt.row
 			if d.mkt.col != 3 {
 				sel = -1
 			}
-			v.storyHits = d.drawStories(v, x0-1, y+1, storyW+1, h-y-1, arts, stories, max(sel, 0), &v.storyTop, d.mkt.col == 3, false)
+			rows, first, last := d.layoutStories(arts, storyW+1, sel, storyOpts{focused: d.mkt.col == 3})
+			v.storyHits = d.drawStoryRows(v, x0-1, y+1, storyW+1, h-y-1, rows, first, last, sel, &v.storyTop)
 		case d.mkt.storiesErr != nil:
 			text(v, x0, y+1, "No stories: "+d.mkt.storiesErr.Error(), th.Down, storyW)
 		default:

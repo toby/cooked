@@ -371,6 +371,25 @@ func TestUnreachableIsFriendly(t *testing.T) {
 	}
 }
 
+func TestMasthead(t *testing.T) {
+	cases := map[string]string{
+		"USA TODAY":               "USA Today",
+		"GuruFocus.com":           "GuruFocus",
+		"247wallst.com":           "24/7 Wall St.",
+		"MT Newswires":            "MT Newswires",
+		"The Wall Street Journal": "The Wall Street Journal",
+		"Simply Wall St.":         "Simply Wall St.",
+		"videos.coindesk.com":     "CoinDesk",
+		"stocktwits.com":          "Stocktwits",
+		"":                        "",
+	}
+	for in, want := range cases {
+		if got := Masthead(in); got != want {
+			t.Errorf("%q -> %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestPublisherFromLink(t *testing.T) {
 	cases := map[string]string{
 		"https://www.usatoday.com/story/x":    "USA Today",
