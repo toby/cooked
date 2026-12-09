@@ -1,1 +1,105 @@
 # Cooked
+
+A stock tracker with news, for the terminal. Your watchlist with live prices
+and sparklines, charts you can scrub, the whole market at a glance, and the
+headlines on everything you watch. No account, no API key.
+
+```
+go install git.toby.sh/toby/cooked@latest   # or: go build -o cooked .
+cooked            # open on your watchlist
+cooked NFLX       # open on Netflix, adding it if it is new
+cooked --screen market
+```
+
+## The screens
+
+**The desk** is home. The watchlist runs down the left: price, the day's move
+and the day so far as a sparkline, with your holdings totalled at the foot
+and the major markets under a short list. On the right is the selected
+symbol up close: its price in big numerals, a chart over 1D, 5D, 1M, 6M,
+YTD, 1Y, 5Y or MAX, the day's and the year's range, market cap, target and
+yield, and its *doneness*. Its headlines run underneath.
+
+The chart comes in four styles (`c` cycles them):
+
+- **area**, a braille line over a faint wash of its colour. On a day the wash
+  fills toward yesterday's close: green above it, red below.
+- **line**, the braille line alone, green above the previous close and red
+  below.
+- **bars**, eighth blocks, a bright crest over a fading body.
+- **candles**, open, high, low and close at half-row resolution.
+
+A day's chart spans the whole session, so you can see how much of it is
+left. `tab` to the chart and `←`/`→` (or just hover with the mouse) to scrub
+a crosshair through it and read any bar.
+
+**Doneness** is how far a stock sits below its 52-week high, told the way a
+steak is: *raw* at the high, then *rare*, *medium rare*, *medium*, *medium
+well*, *well done*, and past half off, *cooked*.
+
+**The market** (`m`) heats the eleven sector funds into a stove of tiles,
+hottest first, and lists the indices, rates, oil, gold, bitcoin and the
+euro; the day's gainers, losers and most active; what people are looking up;
+who reports earnings; and the top stories.
+
+**The wire** (`n`) is every headline about everything you watch, newest
+first, each tagged with the tickers it touches and how they are doing, with
+the selected story's summary alongside.
+
+## Keys
+
+| Key | Does |
+| --- | --- |
+| `↑` `↓` / `j` `k` | move through the list, the headlines or the movers |
+| `tab` | move between the list, the chart and the news |
+| `/` | find a symbol: `enter` adds it, `tab` just looks |
+| `a` | add what you are looking at |
+| `x` / `u` | take the selection off the list / put it back |
+| `shift+↑` `shift+↓` / `K` `J` | move the selection up or down the list |
+| `1`–`8`, `[` `]`, `←` `→` | chart range |
+| `c` | chart style |
+| `p` | record what you hold of it: shares and price paid |
+| `!` | set a price alert; it fires once, with a bell and a desktop notice |
+| `enter` | read a story's summary |
+| `o` / `y` | open in the browser / copy the link |
+| `m` / `n` | the market / the wire (again, or `esc`, to come back) |
+| `r` | refresh everything now |
+| `?` | every key, by where it works |
+| `q` | quit, with a word on how your watchlist did |
+
+The mouse works too: click a row, a range, a tile or a story, hover the
+chart, scroll lists.
+
+## Where the numbers come from
+
+Everything comes from public endpoints that need no account or key:
+
+- **Yahoo Finance**: quotes and intraday sparklines (`v7/finance/spark`,
+  twenty symbols a call), charts (`v8/finance/chart`), symbol search and
+  headlines (`v1/finance/search`), story summaries (the headline RSS feed),
+  the day's movers (predefined screeners) and what is trending.
+- **Nasdaq**: company facts (sector, market cap, analyst target, dividend)
+  and the earnings calendar.
+- **MarketWatch**: the top stories feed.
+
+These are unofficial and can change or slow down without notice. Quotes may
+be delayed, and nothing here is advice. When a source asks cooked to slow
+down it backs off for half a minute; quotes refresh every 15 seconds while a
+market you watch is trading and every minute otherwise.
+
+## Settings
+
+The watchlist, positions, alerts, chart range and style are kept in
+`$XDG_CONFIG_HOME/cooked/cooked.json` (`--config` to use another file). It is
+plain JSON, written atomically, so editing it by hand is fine while cooked
+is not running.
+
+`--mono` (or `NO_COLOR`) draws without colour, `--ascii` with plain ASCII
+only.
+
+## Building
+
+Needs Go 1.27 and access to the `altscreen.io` modules (`GOPRIVATE` should
+include `altscreen.io`). `go test ./...` runs offline against recorded
+responses; `COOKED_LIVE=1 go test ./internal/feed -run Live -v` checks the
+real endpoints.

@@ -1,0 +1,360 @@
+package tui
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	tv "altscreen.io/mosaic"
+
+	"git.toby.sh/toby/cooked/internal/feed"
+	"git.toby.sh/toby/cooked/internal/store"
+)
+
+// fakeFeed serves the recorded responses for every source.
+func fakeFeed(t *testing.T) *feed.Client {
+	t.Helper()
+	read := func(name string) []byte {
+		b, err := os.ReadFile(filepath.Join("..", "feed", "testdata", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v7/finance/spark":
+			if strings.Contains(r.URL.RawQuery, "GSPC") {
+				w.Write(read("spark_indices.json"))
+				return
+			}
+			w.Write(read("spark.json"))
+		case strings.HasPrefix(r.URL.Path, "/v8/finance/chart/"):
+			w.Write(read("chart_1d.json"))
+		case r.URL.Path == "/rss/2.0/headline":
+			w.Write(read("headline.xml"))
+		case r.URL.Path == "/v1/finance/search":
+			w.Write(read("search.json"))
+		case strings.HasPrefix(r.URL.Path, "/api/quote/"):
+			w.Write(read("nasdaq_summary.json"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	c := feed.New()
+	c.Yahoo, c.YahooFeeds, c.Nasdaq, c.MarketWatch = srv.URL, srv.URL, srv.URL, srv.URL
+	return c
+}
+
+// testDesk is a desk with no terminal: fetches run inline.
+func testDesk(t *testing.T, watch ...string) (*Desk, *store.Store) {
+	t.Helper()
+	st := store.Open(filepath.Join(t.TempDir(), "cooked.json"))
+	state := store.State{Watchlist: watch}
+	now := time.Date(2026, 12, 9, 17, 30, 0, 0, time.UTC)
+	d := NewDesk(nil, NewTheme(false, false), fakeFeed(t), st, state, func() time.Time { return now })
+	d.ctx = context.Background()
+	return d, st
+}
+
+func TestAddRemoveUndoMove(t *testing.T) {
+	d, st := testDesk(t, "AAPL", "MSFT")
+	d.add("nvda")
+	if got := d.st.Watchlist; !reflect.DeepEqual(got, []string{"AAPL", "NVDA", "MSFT"}) {
+		t.Fatalf("add after the selection: %v", got)
+	}
+	if d.symbol() != "NVDA" {
+		t.Fatalf("selection %q", d.symbol())
+	}
+	d.st.Positions["NVDA"] = store.Position{Shares: 3, Cost: 100}
+	d.remove()
+	if d.watching("NVDA") || d.undo == nil {
+		t.Fatal("remove did nothing")
+	}
+	if _, ok := d.st.Positions["NVDA"]; ok {
+		t.Fatal("the position outlived its symbol")
+	}
+	d.restore()
+	if d.st.Watchlist[1] != "NVDA" || d.st.Positions["NVDA"].Shares != 3 {
+		t.Fatalf("undo: %v %v", d.st.Watchlist, d.st.Positions)
+	}
+	d.move(-1)
+	if d.st.Watchlist[0] != "NVDA" || d.sel != 0 {
+		t.Fatalf("move: %v sel %d", d.st.Watchlist, d.sel)
+	}
+	saved, err := st.Load()
+	if err != nil || !reflect.DeepEqual(saved.Watchlist, d.st.Watchlist) {
+		t.Fatalf("not saved: %v %v", saved.Watchlist, err)
+	}
+	d.add("NVDA")
+	if len(d.st.Watchlist) != 3 {
+		t.Fatal("a duplicate got in")
+	}
+}
+
+func TestPeekThenAdd(t *testing.T) {
+	d, _ := testDesk(t, "AAPL")
+	d.peekAt("msft")
+	if d.symbol() != "MSFT" || d.watching("MSFT") {
+		t.Fatalf("peek: %q watching %v", d.symbol(), d.watching("MSFT"))
+	}
+	d.dispatch(d.bindings(), "a")
+	if !d.watching("MSFT") || d.peek != "" {
+		t.Fatal("a did not add the peeked symbol")
+	}
+	d.peekAt("AAPL")
+	if d.peek != "" || d.symbol() != "AAPL" {
+		t.Fatal("peeking at a listed symbol should select it")
+	}
+}
+
+func TestFetchesLandOnTheDesk(t *testing.T) {
+	d, _ := testDesk(t, "AAPL")
+	d.ensure(true)
+	if len(d.quotes) == 0 {
+		t.Fatal("no quotes")
+	}
+	if e, ok := d.currentSeries(); !ok || len(e.s.Bars) == 0 {
+		t.Fatalf("no chart: %+v", e.err)
+	}
+	if e := d.news["AAPL"]; len(e.arts) == 0 {
+		t.Fatalf("no news: %v", e.err)
+	}
+	if d.busy() {
+		t.Fatalf("still busy: %v", d.inflight)
+	}
+	// A tick later nothing is due again.
+	before := d.lastQuotes
+	d.ensure(false)
+	if d.lastQuotes != before {
+		t.Fatal("quotes refetched before they were due")
+	}
+}
+
+func TestFlashOnTick(t *testing.T) {
+	d, _ := testDesk(t, "AAPL")
+	d.applyQuotes(map[string]feed.Quote{"AAPL": {Symbol: "AAPL", Price: 100, PrevClose: 99}}, nil)
+	if len(d.flashes) != 0 {
+		t.Fatal("a first quote is not a tick")
+	}
+	d.applyQuotes(map[string]feed.Quote{"AAPL": {Symbol: "AAPL", Price: 101, PrevClose: 99}}, nil)
+	fade, up := d.flashFade("AAPL")
+	if fade <= 0 || !up {
+		t.Fatalf("fade %v up %v", fade, up)
+	}
+}
+
+func TestAlertsFireOnce(t *testing.T) {
+	d, _ := testDesk(t, "AAPL")
+	d.st.Alerts = []store.Alert{
+		{Symbol: "AAPL", Above: true, Level: 110},
+		{Symbol: "AAPL", Above: false, Level: 90},
+	}
+	d.applyQuotes(map[string]feed.Quote{"AAPL": {Symbol: "AAPL", Price: 100}}, nil)
+	if len(d.st.Alerts) != 2 {
+		t.Fatal("an alert fired early")
+	}
+	d.applyQuotes(map[string]feed.Quote{"AAPL": {Symbol: "AAPL", Price: 111}}, nil)
+	if len(d.st.Alerts) != 1 || d.st.Alerts[0].Above {
+		t.Fatalf("alerts left: %+v", d.st.Alerts)
+	}
+	if !strings.Contains(d.status, "AAPL rose to 111.00") {
+		t.Fatalf("status %q", d.status)
+	}
+}
+
+func TestAlertCard(t *testing.T) {
+	d, _ := testDesk(t, "AAPL")
+	d.quotes["AAPL"] = feed.Quote{Symbol: "AAPL", Price: 100}
+	d.openAlert()
+	for _, k := range []string{"ctrl+u", "9", "5", "enter"} {
+		d.card.key(k, tv.KeyEvent{Rune: []rune(k)[0]})
+	}
+	if d.card.kind != cardNone || len(d.st.Alerts) != 1 || d.st.Alerts[0].Above || d.st.Alerts[0].Level != 95 {
+		t.Fatalf("card %v alerts %+v", d.card.kind, d.st.Alerts)
+	}
+}
+
+func TestPositionCard(t *testing.T) {
+	d, _ := testDesk(t, "AAPL")
+	d.quotes["AAPL"] = feed.Quote{Symbol: "AAPL", Price: 100, PrevClose: 98}
+	d.openPosition()
+	if d.card.cost.String() != "100.00" {
+		t.Fatalf("cost starts at %q", d.card.cost.String())
+	}
+	d.card.paste("1,000")
+	d.card.key("enter", tv.KeyEvent{})
+	p := d.st.Positions["AAPL"]
+	if p.Shares != 1000 || p.Cost != 100 {
+		t.Fatalf("position %+v", p)
+	}
+	h := d.holdings()
+	if h.value != 100000 || h.day != 2000 {
+		t.Fatalf("holdings %+v", h)
+	}
+	if !strings.Contains(d.farewell(), "Holdings $100,000.00") {
+		t.Fatalf("farewell %q", d.farewell())
+	}
+}
+
+func TestSearchCardAddsAndPeeks(t *testing.T) {
+	d, _ := testDesk(t, "MSFT")
+	d.openSearch("")
+	for _, r := range "aapl" {
+		d.card.key(string(r), tv.KeyEvent{Rune: r})
+	}
+	if len(d.card.results) == 0 || d.card.results[0].Symbol != "AAPL" {
+		t.Fatalf("results %+v", d.card.results)
+	}
+	d.card.key("enter", tv.KeyEvent{})
+	if !d.watching("AAPL") || d.card.kind != cardNone {
+		t.Fatal("enter did not add")
+	}
+	d.openSearch("aap")
+	d.card.key("down", tv.KeyEvent{}) // AAPL is listed now; the next one is not
+	d.card.key("tab", tv.KeyEvent{})
+	if d.peek != "AAPU" || d.watching("AAPU") {
+		t.Fatalf("tab peeked at %q", d.peek)
+	}
+}
+
+func TestWireMergesAndTags(t *testing.T) {
+	d, _ := testDesk(t, "AAPL", "MSFT")
+	shared := feed.Article{ID: "x", Title: "Both", Time: time.Unix(200, 0)}
+	d.news["AAPL"] = newsEntry{arts: []feed.Article{shared, {ID: "a", Title: "Apple", Time: time.Unix(100, 0)}}, fetched: d.now()}
+	d.news["MSFT"] = newsEntry{arts: []feed.Article{shared, {ID: "m", Title: "Microsoft", Time: time.Unix(300, 0)}}, fetched: d.now()}
+	arts, _, waiting := d.wireStories()
+	if waiting != 0 || len(arts) != 3 {
+		t.Fatalf("%d stories, %d waiting", len(arts), waiting)
+	}
+	if arts[0].ID != "m" || arts[1].ID != "x" {
+		t.Fatalf("order %v %v", arts[0].ID, arts[1].ID)
+	}
+	if !reflect.DeepEqual(arts[1].Symbols, []string{"AAPL", "MSFT"}) {
+		t.Fatalf("tags %v", arts[1].Symbols)
+	}
+}
+
+func TestKeyNames(t *testing.T) {
+	cases := []struct {
+		k    tv.KeyEvent
+		want string
+	}{
+		{tv.KeyEvent{KeyCode: tv.KbUp}, "up"},
+		{tv.KeyEvent{KeyCode: tv.KbUp, ControlKeyState: tv.KbShift}, "shift+up"},
+		{tv.KeyEvent{KeyCode: 'q', Rune: 'q'}, "q"},
+		{tv.KeyEvent{KeyCode: 'K', Rune: 'K', ControlKeyState: tv.KbShift}, "K"},
+		{tv.KeyEvent{KeyCode: 3}, "ctrl+c"},
+		{tv.KeyEvent{KeyCode: 'c', Rune: 'c', ControlKeyState: tv.KbCtrl}, "ctrl+c"},
+		{tv.KeyEvent{KeyCode: tv.KbTab, ControlKeyState: tv.KbShift}, "shift+tab"},
+		{tv.KeyEvent{KeyCode: '?', Rune: '?'}, "?"},
+		{tv.KeyEvent{KeyCode: ' ', Rune: ' '}, "space"},
+		{tv.KeyEvent{KeyCode: tv.KbRune, Rune: 'é'}, "é"},
+	}
+	for _, c := range cases {
+		if got := keyName(c.k); got != c.want {
+			t.Errorf("%+v -> %q, want %q", c.k, got, c.want)
+		}
+	}
+}
+
+func TestEveryAdvertisedKeyWorks(t *testing.T) {
+	d, _ := testDesk(t, "AAPL", "MSFT")
+	d.ensure(true)
+	for _, s := range []screen{screenDesk, screenMarket, screenWire} {
+		d.screen = s
+		for _, b := range d.hints() {
+			if b.run == nil || len(b.keys) == 0 {
+				t.Errorf("screen %d: hint %q has no key or action", s, b.hint)
+			}
+		}
+	}
+}
+
+func TestFormatting(t *testing.T) {
+	cases := map[string]string{
+		price(7239.634):                         "7,239.63",
+		price(0.5):                              "0.5000",
+		price(1234567.8):                        "1,234,567.80",
+		pct(-0.712):                             "−0.71%",
+		pct(0.0001):                             "0.00%",
+		pct(58.6987):                            "+58.70%",
+		compact(5.1118e12):                      "5.11T",
+		compact(9_341_000):                      "9.34M",
+		compact(812):                            "812",
+		money(-1234.5):                          "−$1,234.50",
+		signedMoney(12):                         "+$12.00",
+		shortName("Apple Inc."):                 "Apple",
+		shortName("Microsoft Corporation"):      "Microsoft",
+		fitWords("Advanced Micro Devices", 15):  "Advanced Micro",
+		countdown(3*time.Hour + 26*time.Minute): "3h 26m",
+	}
+	for got, want := range cases {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
+func TestFlowNeverCuts(t *testing.T) {
+	th := NewTheme(false, false)
+	parts := []span{{"A headline that is long enough to wrap twice over", th.Text}, {"  Publisher", th.Info}, {"   AAPL ▴1.2%", th.Up}}
+	lines := flow(parts, 20)
+	var got []string
+	for _, l := range lines {
+		s := ""
+		for _, p := range l {
+			s += p.s
+		}
+		if tv.MeasureText(s) > 20 {
+			t.Fatalf("line too wide: %q", s)
+		}
+		got = append(got, s)
+	}
+	joined := strings.Join(got, " ")
+	for _, w := range []string{"headline", "Publisher", "AAPL ▴1.2%"} {
+		if !strings.Contains(joined, w) {
+			t.Fatalf("lost %q in %q", w, got)
+		}
+	}
+}
+
+func TestDoneness(t *testing.T) {
+	for _, c := range []struct {
+		price float64
+		word  string
+	}{{100, "raw"}, {98, "rare"}, {95, "medium rare"}, {88, "medium"}, {80, "medium well"}, {60, "well done"}, {40, "cooked"}} {
+		w, _, _ := donenessOf(feed.Quote{Price: c.price, High52: 100})
+		if w != c.word {
+			t.Errorf("%v off a 100 high: %q, want %q", c.price, w, c.word)
+		}
+	}
+}
+
+func TestDrawEveryScreenAtOddSizes(t *testing.T) {
+	d, _ := testDesk(t, "AAPL", "MSFT", "BTC-USD")
+	d.ensure(true)
+	d.st.Positions["AAPL"] = store.Position{Shares: 2, Cost: 10}
+	for _, size := range [][2]int{{150, 42}, {84, 30}, {60, 16}, {30, 8}, {200, 60}} {
+		for _, s := range []screen{screenDesk, screenMarket, screenWire} {
+			d.screen = s
+			for _, card := range []func(){func() {}, func() { d.openHelp() }, func() { d.openSearch("ap") }, d.openPosition, d.openAlert} {
+				card()
+				d.root.SetBounds(tv.NewRect(0, 0, size[0], size[1]))
+				d.refresh()
+				d.root.Layout()
+				for _, v := range []interface{ Draw() }{d.header, d.watch, d.detail, d.newsPane, d.market, d.wire, d.footer, d.card} {
+					v.Draw()
+				}
+				d.card.close()
+			}
+		}
+	}
+}
