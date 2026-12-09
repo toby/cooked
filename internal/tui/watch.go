@@ -14,13 +14,16 @@ import (
 // sparkline. What you hold is totalled at the foot.
 type watchView struct {
 	*ui.BaseView
+	hands
 	d *Desk
 
 	rowH, listY, listH int // the list's geometry, for clicks and paging
 }
 
 func newWatchView(d *Desk) *watchView {
-	return &watchView{BaseView: ui.NewBaseView(), d: d}
+	v := &watchView{BaseView: ui.NewBaseView(), d: d}
+	v.bind(v)
+	return v
 }
 
 // page is how many symbols one screen of the list shows.
@@ -34,6 +37,7 @@ func (v *watchView) page() int {
 func (v *watchView) Draw() {
 	d, th := v.d, v.d.th
 	w, h := v.Size().X, v.Size().Y
+	v.forget()
 	blank(v, 0, 0, w, h)
 	if w <= 0 || h <= 0 {
 		return
@@ -92,6 +96,7 @@ func (v *watchView) Draw() {
 	for i := d.top; i < len(syms) && (i-d.top) < per; i++ {
 		y := v.listY + (i-d.top)*v.rowH
 		v.drawRow(syms[i], i == d.sel && d.peek == "", y, cw)
+		v.clickable(tv.NewRect(0, y, cw, v.rowH))
 	}
 	if d.top > 0 {
 		textRight(v, 0, v.listY-1, th.G.Up+" more", th.Faint, cw-2)
@@ -260,6 +265,7 @@ func (v *watchView) drawHoldings(hold holdings, y, w int) {
 // wheel moves the selection.
 func (v *watchView) HandleEvent(ev tv.Event) bool {
 	d := v.d
+	v.follow(ev)
 	m, ok := tv.MouseEventData(ev)
 	if !ok {
 		return false

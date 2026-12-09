@@ -2,8 +2,9 @@ module git.toby.sh/toby/cooked
 
 go 1.27
 
+require altscreen.io/mosaic v0.0.0-20261208215243-26181563dc04
+
 require (
-	altscreen.io/mosaic v0.0.0-20261208215243-26181563dc04 // indirect
 	altscreen.io/vision v0.0.0-20261208213134-369a4278d29c // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/muesli/clusters v0.0.0-20200529215643-2700303c1762 // indirect

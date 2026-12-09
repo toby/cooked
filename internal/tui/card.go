@@ -33,6 +33,7 @@ const (
 
 type cardView struct {
 	*ui.BaseView
+	hands
 	d    *Desk
 	kind cardKind
 	sym  string
@@ -57,7 +58,9 @@ type cardView struct {
 }
 
 func newCardView(d *Desk) *cardView {
-	return &cardView{BaseView: ui.NewBaseView(), d: d}
+	v := &cardView{BaseView: ui.NewBaseView(), d: d}
+	v.bind(v)
+	return v
 }
 
 func numeric(r rune) bool { return unicode.IsDigit(r) || r == '.' || r == ',' }
@@ -150,6 +153,7 @@ func (nopWriter) SetCell(int, int, string, tv.StyleAttr) {}
 func (c *cardView) Draw() {
 	d, th := c.d, c.d.th
 	w, h := c.Size().X, c.Size().Y
+	c.forget()
 	if c.kind == cardNone || w < 8 || h < 4 {
 		return
 	}
@@ -263,6 +267,7 @@ func (c *cardView) drawScrolled(x, y, w, h int, draw func(tv.TextCellWriter, int
 func (c *cardView) drawSearch(x, y, w, h int) {
 	d, th := c.d, c.d.th
 	c.query.draw(c, x, y, w, th.CardField, th.CardCaret, th.CardPlaceholder, "a ticker or a company name")
+	c.typeable(tv.NewRect(x, y, w, 1))
 	row := y + 2
 	switch {
 	case strings.TrimSpace(c.query.String()) == "":
@@ -297,6 +302,7 @@ func (c *cardView) drawSearch(x, y, w, h int) {
 		}
 		textRight(c, x, row, meta, metaAttr, w)
 		text(c, x, row+1, fitWords(m.Name, w), nameAttr, w)
+		c.clickable(tv.NewRect(x-1, row, w+2, 2))
 		row += 2
 	}
 }
@@ -767,6 +773,7 @@ func (c *cardView) clearAlerts() {
 
 // HandleEvent: the wheel scrolls a long card; clicking a result picks it.
 func (c *cardView) HandleEvent(ev tv.Event) bool {
+	c.follow(ev)
 	m, ok := tv.MouseEventData(ev)
 	if !ok {
 		return false

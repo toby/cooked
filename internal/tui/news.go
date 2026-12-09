@@ -181,6 +181,7 @@ func (d *Desk) drawStories(w tv.TextCellWriter, x, y, width, height int, arts []
 // newsView is the desk's headlines for the selected symbol.
 type newsView struct {
 	*ui.BaseView
+	hands
 	d    *Desk
 	top  int
 	hits []tv.Rect
@@ -188,7 +189,9 @@ type newsView struct {
 }
 
 func newNewsView(d *Desk) *newsView {
-	return &newsView{BaseView: ui.NewBaseView(), d: d}
+	v := &newsView{BaseView: ui.NewBaseView(), d: d}
+	v.bind(v)
+	return v
 }
 
 func (v *newsView) Draw() {
@@ -233,11 +236,16 @@ func (v *newsView) Draw() {
 	stories := d.layoutStories(e.arts, w-8, false)
 	d.newsSel = max(0, min(d.newsSel, len(stories)-1))
 	v.hits = d.drawStories(v, 1, 1, w-2, h-1, e.arts, stories, d.newsSel, &v.top, d.zone == zoneNews)
+	v.forget()
+	for _, r := range v.hits {
+		v.clickable(r)
+	}
 }
 
 // HandleEvent: click a story to pick it, click it again to read it.
 func (v *newsView) HandleEvent(ev tv.Event) bool {
 	d := v.d
+	v.follow(ev)
 	m, ok := tv.MouseEventData(ev)
 	if !ok {
 		return false
@@ -275,13 +283,16 @@ func (v *newsView) HandleEvent(ev tv.Event) bool {
 // selected story's summary alongside when the screen is wide enough.
 type wireView struct {
 	*ui.BaseView
+	hands
 	d    *Desk
 	top  int
 	hits []tv.Rect
 }
 
 func newWireView(d *Desk) *wireView {
-	return &wireView{BaseView: ui.NewBaseView(), d: d}
+	v := &wireView{BaseView: ui.NewBaseView(), d: d}
+	v.bind(v)
+	return v
 }
 
 func (v *wireView) Draw() {
@@ -316,6 +327,10 @@ func (v *wireView) Draw() {
 	stories := d.layoutStories(arts, listW-8, true)
 	d.wireSel = max(0, min(d.wireSel, len(arts)-1))
 	v.hits = d.drawStories(v, 1, 2, listW, h-2, arts, stories, d.wireSel, &v.top, true)
+	v.forget()
+	for _, r := range v.hits {
+		v.clickable(r)
+	}
 	if preview {
 		px := listW + 2
 		vrule(v, px, 2, h-2, th.G.VRule, th.Rule)
@@ -326,6 +341,7 @@ func (v *wireView) Draw() {
 // HandleEvent: click picks, click again reads.
 func (v *wireView) HandleEvent(ev tv.Event) bool {
 	d := v.d
+	v.follow(ev)
 	m, ok := tv.MouseEventData(ev)
 	if !ok {
 		return false

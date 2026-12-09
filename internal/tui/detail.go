@@ -18,6 +18,7 @@ import (
 // facts underneath, down to how well done it is.
 type detailView struct {
 	*ui.BaseView
+	hands
 	d *Desk
 
 	geom      chartGeom
@@ -26,7 +27,9 @@ type detailView struct {
 }
 
 func newDetailView(d *Desk) *detailView {
-	return &detailView{BaseView: ui.NewBaseView(), d: d}
+	v := &detailView{BaseView: ui.NewBaseView(), d: d}
+	v.bind(v)
+	return v
 }
 
 func (v *detailView) Draw() {
@@ -36,6 +39,7 @@ func (v *detailView) Draw() {
 	v.geom = chartGeom{}
 	v.chartRect = tv.NewRect(0, 0, 0, 0)
 	v.tabRects = v.tabRects[:0]
+	v.forget()
 	if w <= 4 || h <= 2 {
 		return
 	}
@@ -151,6 +155,7 @@ func (v *detailView) Draw() {
 		}
 		n := text(v, tx, y, label, attr, x0+cw-tx)
 		v.tabRects = append(v.tabRects, tv.NewRect(tx, y, n, 1))
+		v.clickable(tv.NewRect(tx, y, n, 1))
 		tx += n
 	}
 	// The readout waits for the chart: the crosshair reads its geometry.
@@ -577,6 +582,7 @@ func trimFloat(f float64) string {
 // the chart to give it the keyboard.
 func (v *detailView) HandleEvent(ev tv.Event) bool {
 	d := v.d
+	v.follow(ev)
 	m, ok := tv.MouseEventData(ev)
 	if !ok {
 		return false

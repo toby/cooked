@@ -15,17 +15,21 @@ import (
 // the market clock; then a rule naming the screens.
 type headerView struct {
 	*ui.BaseView
+	hands
 	d    *Desk
 	tabs []tv.Rect // where each screen's name sits, for clicks
 }
 
 func newHeaderView(d *Desk) *headerView {
-	return &headerView{BaseView: ui.NewBaseView(), d: d}
+	v := &headerView{BaseView: ui.NewBaseView(), d: d}
+	v.bind(v)
+	return v
 }
 
 func (v *headerView) Draw() {
 	d, th := v.d, v.d.th
 	w := v.Size().X
+	v.forget()
 	blank(v, 0, 0, w, v.Size().Y)
 	if w <= 0 {
 		return
@@ -72,6 +76,7 @@ func (v *headerView) Draw() {
 		}
 		n := text(v, tx, 1, label, attr, w-tx)
 		v.tabs = append(v.tabs, tv.NewRect(tx, 1, n, 1))
+		v.clickable(tv.NewRect(tx, 1, n, 1))
 		tx += n + 1
 	}
 }
@@ -176,6 +181,7 @@ func nextOpen(h feed.Hours, t time.Time) time.Time {
 
 // HandleEvent: clicking a screen's name goes there.
 func (v *headerView) HandleEvent(ev tv.Event) bool {
+	v.follow(ev)
 	if ev.Kind() != tv.EvMouseDown {
 		return false
 	}

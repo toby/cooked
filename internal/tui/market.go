@@ -15,6 +15,7 @@ import (
 // the top stories.
 type marketView struct {
 	*ui.BaseView
+	hands
 	d *Desk
 
 	tiles     map[string]tv.Rect // sector symbol -> tile, for clicks
@@ -25,7 +26,9 @@ type marketView struct {
 }
 
 func newMarketView(d *Desk) *marketView {
-	return &marketView{BaseView: ui.NewBaseView(), d: d, tiles: map[string]tv.Rect{}}
+	v := &marketView{BaseView: ui.NewBaseView(), d: d, tiles: map[string]tv.Rect{}}
+	v.bind(v)
+	return v
 }
 
 var moverTitles = [3]string{"GAINERS", "LOSERS", "MOST ACTIVE"}
@@ -100,6 +103,20 @@ func (v *marketView) Draw() {
 	d, th := v.d, v.d.th
 	w, h := v.Size().X, v.Size().Y
 	blank(v, 0, 0, w, h)
+	defer func() {
+		v.forget()
+		for _, r := range v.tiles {
+			v.clickable(r)
+		}
+		for _, hs := range v.moverHits {
+			for _, r := range hs {
+				v.clickable(r)
+			}
+		}
+		for _, r := range v.storyHits {
+			v.clickable(r)
+		}
+	}()
 	if w < 20 || h < 4 {
 		return
 	}
@@ -381,6 +398,7 @@ func (v *marketView) drawSide(x, y, w, h int) {
 // HandleEvent: click a tile or a mover to look closer, a story to pick it.
 func (v *marketView) HandleEvent(ev tv.Event) bool {
 	d := v.d
+	v.follow(ev)
 	m, ok := tv.MouseEventData(ev)
 	if !ok || ev.Kind() != tv.EvMouseDown {
 		return false

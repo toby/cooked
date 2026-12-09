@@ -404,6 +404,14 @@ func (d *Desk) onEvent(ev tv.Event) bool {
 		d.refresh()
 		return true
 	}
+	// A click outside an open card puts it away.
+	if ev.Kind() == tv.EvMouseDown && d.card.kind != cardNone {
+		if m, ok := tv.MouseEventData(ev); ok && !d.card.Bounds().Contains(m.Where) {
+			d.card.close()
+			d.refresh()
+			return true
+		}
+	}
 	if ev.Kind() != tv.EvKeyDown && ev.Kind() != tv.EvKeyRepeat {
 		return false
 	}
