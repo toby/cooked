@@ -18,8 +18,9 @@ import (
 // cooked has three screens. The desk is home: your watchlist on the left,
 // and on the right the selected symbol's price, chart and facts over its
 // news. The market screen is the whole market at a glance: sector heat,
-// indices, the day's movers, what is trending, who reports, and the top
-// stories. The wire is every headline about everything you watch.
+// indices, the day's movers, what is trending, who reports, and the
+// market's news. The wire is the news to read: every headline about
+// everything you watch, or the market's own.
 
 type screen int
 
@@ -30,6 +31,16 @@ const (
 )
 
 var screenNames = []string{"Desk", "Market", "Wire"}
+
+// wireTab is which of the wire's two sections is showing.
+type wireTab int
+
+const (
+	wireYours  wireTab = iota // headlines on what you watch
+	wireMarket                // the market's own news
+)
+
+var wireTabNames = [...]string{"Your stocks", "The market"}
 
 // zone is where the keyboard is on the desk.
 type zone int
@@ -144,7 +155,8 @@ type Desk struct {
 	news     map[string]newsEntry
 	profiles map[string]profileEntry
 	mkt      marketState
-	wireSel  int
+	wireTab  wireTab
+	wireSel  [2]int // each section keeps its own place
 
 	lastQuotes  time.Time
 	quotesAgain bool // something changed while quotes were out
@@ -188,6 +200,9 @@ func NewDesk(app *ui.Application, th *Theme, client *feed.Client, st *store.Stor
 	}
 	d.style = parseStyle(state.Chart)
 	d.sort = parseSort(state.Sort)
+	if state.Wire == "market" {
+		d.wireTab = wireMarket
+	}
 
 	d.header = newHeaderView(d)
 	d.watch = newWatchView(d)

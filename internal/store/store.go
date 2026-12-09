@@ -36,6 +36,7 @@ type State struct {
 	Range     string              `json:"range,omitempty"` // chart range label, e.g. "1D"
 	Chart     string              `json:"chart,omitempty"` // area, line, bars or candles
 	Sort      string              `json:"sort,omitempty"`  // how the watchlist is ordered
+	Wire      string              `json:"wire,omitempty"`  // the wire's section: "market", or empty for your stocks
 }
 
 // Store reads and writes State at one path.

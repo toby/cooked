@@ -4,9 +4,11 @@
 // Yahoo Finance carries most of it (spark for many quotes in one call,
 // chart for one symbol's history, search for symbols and headlines, the
 // headline RSS for summaries, and the predefined screeners for movers).
-// Nasdaq fills in company facts and the earnings calendar, and MarketWatch
-// the day's top stories. Every source is unofficial, so each parser is
-// lenient: a missing field is a zero value, never an error.
+// Nasdaq fills in company facts and the earnings calendar. The market's
+// own news comes from the business desks' public feeds: CNBC, MarketWatch,
+// the Wall Street Journal and the Federal Reserve. Every source is
+// unofficial, so each parser is lenient: a missing field is a zero value,
+// never an error.
 package feed
 
 import "time"

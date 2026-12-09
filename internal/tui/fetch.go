@@ -36,7 +36,8 @@ type marketState struct {
 	trending                 []string
 	earnings                 []feed.Earning
 	earningsDay              time.Time
-	stories                  []feed.Article
+	stories                  []feed.Article // the market's own news
+	storiesIn                time.Time      // when the last of it arrived
 
 	moversAt, trendingAt, earningsAt, storiesAt time.Time
 	moversErr, storiesErr                       error
@@ -130,8 +131,10 @@ func (d *Desk) ensure(force bool) {
 	switch d.screen {
 	case screenMarket:
 		d.fetchMarket()
+		d.fetchMarketNews()
 	case screenWire:
 		d.fetchWire()
+		d.fetchMarketNews()
 	}
 }
 
@@ -335,15 +338,7 @@ func (d *Desk) markSeen(arts []feed.Article) {
 func (d *Desk) fresh(a feed.Article) bool { return !d.seen[storyKey(a)] }
 
 // freshFor counts sym's stories not looked at yet.
-func (d *Desk) freshFor(sym string) int {
-	n := 0
-	for _, a := range d.news[sym].arts {
-		if d.fresh(a) {
-			n++
-		}
-	}
-	return n
-}
+func (d *Desk) freshFor(sym string) int { return d.freshIn(d.news[sym].arts) }
 
 // leave marks the stories of the symbol being left as seen: they were on
 // screen while it was selected.
@@ -451,18 +446,69 @@ func (d *Desk) fetchMarket() {
 			}
 		})
 	}
-	if now.Sub(m.storiesAt) >= ttlOr(storiesEvery, m.storiesErr) {
-		m.storiesAt = now
-		d.job("stories", func(ctx context.Context) func() {
-			arts, err := d.feed.TopStories(ctx)
-			return func() {
-				m.storiesErr = err
-				if err == nil {
-					m.stories = arts
-				}
-			}
-		})
+}
+
+// fetchMarketNews keeps the market's own news fresh, for the market screen
+// and the wire.
+func (d *Desk) fetchMarketNews() {
+	now := d.now()
+	m := &d.mkt
+	if now.Sub(m.storiesAt) < ttlOr(storiesEvery, m.storiesErr) {
+		return
 	}
+	m.storiesAt = now
+	d.job("stories", func(ctx context.Context) func() {
+		arts, err := d.feed.MarketNews(ctx)
+		return func() {
+			m.storiesErr = err
+			if err != nil {
+				return
+			}
+			if m.storiesIn.IsZero() {
+				// As with a symbol's news: what was there when cooked
+				// started is not news to anyone.
+				d.markSeen(arts)
+			}
+			m.stories, m.storiesIn = arts, d.now()
+		}
+	})
+}
+
+// wireList is the stories in the wire's current section, when they last
+// came in, and how many sources have yet to answer.
+func (d *Desk) wireList() (arts []feed.Article, fetched time.Time, waiting int) {
+	if d.wireTab == wireMarket {
+		m := d.mkt
+		if m.storiesIn.IsZero() && m.storiesErr == nil {
+			waiting = 1
+		}
+		return m.stories, m.storiesIn, waiting
+	}
+	return d.wireStories()
+}
+
+// setWireTab shows one of the wire's sections, and remembers it.
+func (d *Desk) setWireTab(t wireTab) {
+	if t == d.wireTab {
+		return
+	}
+	d.wireTab = t
+	d.st.Wire = ""
+	if t == wireMarket {
+		d.st.Wire = "market"
+	}
+	d.save()
+}
+
+// freshIn counts the stories in arts not looked at yet.
+func (d *Desk) freshIn(arts []feed.Article) int {
+	n := 0
+	for _, a := range arts {
+		if d.fresh(a) {
+			n++
+		}
+	}
+	return n
 }
 
 // newYork is where the US market keeps its hours.

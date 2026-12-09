@@ -37,9 +37,26 @@ func TestLive(t *testing.T) {
 		t.Fatalf("headlines: %v", err)
 	}
 	t.Logf("headline: %s — %s", arts[0].Publisher, arts[0].Title)
-	top, err := c.TopStories(ctx)
+	// MarketNews quietly skips a desk that fails, so ask each one here.
+	for _, desk := range newsDesks {
+		body, err := c.get(ctx, desk.url(c))
+		if err != nil {
+			t.Errorf("%s %s: %v", desk.publisher, desk.url(c), err)
+			continue
+		}
+		arts, err := parseRSS(body)
+		if err != nil || len(arts) == 0 {
+			t.Errorf("%s %s: %d stories, %v", desk.publisher, desk.url(c), len(arts), err)
+			continue
+		}
+		sortArticles(arts)
+		t.Logf("%-15s %2d stories, newest %s", desk.publisher, len(arts), arts[0].Time.Format(time.DateTime))
+	}
+	top, err := c.MarketNews(ctx)
 	if err != nil || len(top) == 0 {
-		t.Errorf("top stories: %v", err)
+		t.Errorf("market news: %v", err)
+	} else {
+		t.Logf("market news: %d stories, from %s back to %s", len(top), top[0].Time.Format(time.DateTime), top[len(top)-1].Time.Format(time.DateTime))
 	}
 	for _, id := range []Screener{DayGainers, DayLosers, MostActives} {
 		ms, err := c.Screen(ctx, id, 5)

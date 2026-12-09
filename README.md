@@ -1,8 +1,9 @@
 # Cooked
 
 A stock tracker with news, for the terminal. Your watchlist with live prices
-and sparklines, charts you can scrub, the whole market at a glance, and the
-headlines on everything you watch. No account, no API key.
+and sparklines, charts you can scrub, the whole market at a glance, the
+headlines on everything you watch, and the market's own news. No account,
+no API key.
 
 ```
 go build -o cooked .
@@ -54,11 +55,17 @@ well*, *well done*, and past half off, *cooked*.
 **The market** (`m`) heats the eleven sector funds into a stove of tiles,
 hottest first, and lists the indices, rates, oil, gold, bitcoin and the
 euro; the day's gainers, losers and most active; what people are looking up;
-who reports earnings; and the top stories.
+who reports earnings; and the market's news.
 
-**The wire** (`n`) is every headline about everything you watch, newest
-first and grouped by day, each tagged with which of your tickers it touches,
-with the selected story's summary alongside.
+**The wire** (`n`) is the news to read, in two sections; `tab` (or a click
+on its name) switches between them, and cooked remembers which you left it
+on. **Your stocks** is every headline about everything you watch, each
+tagged with which of your tickers it touches. **The market** is the news
+that moves everything at once: the Fed, rates, the economy, the indices,
+from CNBC, MarketWatch, the Wall Street Journal, the Federal Reserve and
+Yahoo Finance, reaching back four days. Both run newest first, grouped by
+day, with the selected story's summary alongside. A dot by a section's name
+means stories have arrived there since you last looked.
 
 Headlines everywhere are set to be scanned: the time in a quiet gutter, the
 headline in a column no wider than reads comfortably (about seventy
@@ -71,7 +78,7 @@ what is left to read stands out.
 | Key | Does |
 | --- | --- |
 | `↑` `↓` / `j` `k` | move through the list, the headlines or the movers |
-| `tab` | move between the list, the chart and the news |
+| `tab` | move between the list, the chart and the news; on the wire, between your stocks and the market |
 | `a` (or `+`, `/`) | add a stock: `enter` adds it and asks what you own, `tab` just looks |
 | `p` | add or edit your position: shares and price paid |
 | `x` / `u` | take the selection off the list / put it back |
@@ -88,8 +95,8 @@ what is left to read stands out.
 | `?` | every key, by where it works |
 | `q` | quit, with a word on how your watchlist did |
 
-The mouse works too: click a row, a range, a tile or a story, hover the
-chart, scroll lists.
+The mouse works too: click a row, a range, a tile, a story or a section of
+the wire, hover the chart, scroll lists.
 
 ## Where the numbers come from
 
@@ -101,7 +108,10 @@ Everything comes from public endpoints that need no account or key:
   the day's movers (predefined screeners) and what is trending.
 - **Nasdaq**: company facts (sector, market cap, analyst target, dividend)
   and the earnings calendar.
-- **MarketWatch**: the top stories feed.
+- **The market's news**: the public feeds of CNBC (top news, economy),
+  MarketWatch (top stories, bulletins), the Wall Street Journal (markets,
+  economy) and the Federal Reserve (monetary policy), with Yahoo's S&P 500
+  headlines. A feed that fails is left out until it answers again.
 
 These are unofficial and can change or slow down without notice. Quotes may
 be delayed, and nothing here is advice. When a source asks cooked to slow

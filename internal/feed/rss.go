@@ -3,11 +3,14 @@ package feed
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -26,6 +29,7 @@ type rssItem struct {
 	PubDate     string `xml:"pubDate"`
 	Creator     string `xml:"http://purl.org/dc/elements/1.1/ creator"`
 	Source      string `xml:"source"`
+	Sponsored   string `xml:"sponsored"` // CNBC marks paid placements
 }
 
 func parseRSS(body []byte) ([]Article, error) {
@@ -39,7 +43,7 @@ func parseRSS(body []byte) ([]Article, error) {
 	out := make([]Article, 0, len(doc.Channel.Items))
 	for _, it := range doc.Channel.Items {
 		title := clean(it.Title)
-		if title == "" {
+		if title == "" || strings.EqualFold(strings.TrimSpace(it.Sponsored), "true") {
 			continue
 		}
 		a := Article{
@@ -48,6 +52,9 @@ func parseRSS(body []byte) ([]Article, error) {
 			Link:    strings.TrimSpace(it.Link),
 			Summary: clean(it.Description),
 			Time:    parseRSSTime(it.PubDate),
+		}
+		if a.Summary == a.Title { // the Fed repeats the title as its summary
+			a.Summary = ""
 		}
 		if a.ID == "" {
 			a.ID = a.Link
@@ -200,36 +207,94 @@ func publisherFromLink(link string) string {
 	return host
 }
 
-// TopStories fetches MarketWatch's top stories and the S&P 500's headlines,
-// newest first, without repeats.
-func (c *Client) TopStories(ctx context.Context) ([]Article, error) {
+// A newsDesk is one public feed of general market news.
+type newsDesk struct {
+	publisher string
+	url       func(c *Client) string
+}
+
+// newsDesks are the feeds MarketNews reads: the business desks' top
+// stories, their markets and economy sections, breaking bulletins, and the
+// Fed's own monetary-policy releases, which move everything else.
+var newsDesks = []newsDesk{
+	{"CNBC", cnbcSection("100003114")}, // top news
+	{"CNBC", cnbcSection("20910258")},  // economy
+	{"MarketWatch", dowJonesFeed("mw_topstories")},
+	{"MarketWatch", dowJonesFeed("mw_bulletins")},
+	{"WSJ", dowJonesFeed("RSSMarketsMain")},
+	{"WSJ", dowJonesFeed("socialeconomyfeed")},
+	{"Federal Reserve", func(c *Client) string { return c.Fed + "/feeds/press_monetary.xml" }},
+}
+
+func cnbcSection(id string) func(*Client) string {
+	return func(c *Client) string {
+		return c.CNBC + "/rs/search/combinedcms/view.xml?partnerId=wrss01&id=" + id
+	}
+}
+
+func dowJonesFeed(name string) func(*Client) string {
+	return func(c *Client) string { return c.DowJones + "/public/rss/" + name }
+}
+
+// newsHorizon is how far back market news reaches from its newest story:
+// far enough to carry a Friday into a Monday morning, near enough that
+// the slower feeds do not bury the day under last month.
+const newsHorizon = 4 * 24 * time.Hour
+
+// MarketNews is the market's own news, not any one company's: every news
+// desk's feed and Yahoo's S&P 500 headlines, fetched together, newest
+// first, each story once. A desk that fails is left out; only when every
+// one fails is there an error.
+func (c *Client) MarketNews(ctx context.Context) ([]Article, error) {
+	type result struct {
+		arts []Article
+		err  error
+	}
+	results := make([]result, len(newsDesks)+1)
+	var wg sync.WaitGroup
+	for i, desk := range newsDesks {
+		wg.Go(func() {
+			body, err := c.get(ctx, desk.url(c))
+			if err != nil {
+				results[i].err = err
+				return
+			}
+			arts, err := parseRSS(body)
+			for j := range arts {
+				arts[j].Publisher = desk.publisher
+			}
+			results[i] = result{arts, err}
+		})
+	}
+	wg.Go(func() {
+		arts, err := c.Headlines(ctx, []string{"^GSPC"})
+		for j := range arts {
+			// Every one is about the index; keep only the companies named.
+			arts[j].Symbols = slices.DeleteFunc(arts[j].Symbols, func(s string) bool { return s == "^GSPC" })
+		}
+		results[len(newsDesks)] = result{arts, err}
+	})
+	wg.Wait()
+
 	var all []Article
 	var firstErr error
-	if body, err := c.get(ctx, c.MarketWatch+"/public/rss/mw_topstories"); err == nil {
-		if arts, err := parseRSS(body); err == nil {
-			for i := range arts {
-				arts[i].Publisher = "MarketWatch"
-			}
-			all = append(all, arts...)
-		} else {
-			firstErr = err
+	for _, r := range results {
+		all = append(all, r.arts...)
+		if r.err != nil && firstErr == nil {
+			firstErr = r.err
 		}
-	} else {
-		firstErr = err
-	}
-	if arts, err := c.Headlines(ctx, []string{"^GSPC"}); err == nil {
-		for i := range arts {
-			arts[i].Symbols = nil
-		}
-		all = append(all, arts...)
-	} else if firstErr == nil {
-		firstErr = err
 	}
 	if len(all) == 0 {
+		if firstErr == nil {
+			firstErr = errors.New("no news came back")
+		}
 		return nil, firstErr
 	}
 	all = dedupe(all)
 	sortArticles(all)
+	if newest := all[0].Time; !newest.IsZero() {
+		all = slices.DeleteFunc(all, func(a Article) bool { return newest.Sub(a.Time) > newsHorizon })
+	}
 	return all, nil
 }
 

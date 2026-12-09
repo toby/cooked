@@ -12,7 +12,7 @@ import (
 
 // marketView is the whole market at a glance: the stove (sector heat), the
 // indices, the day's movers, what people are looking up, who reports, and
-// the top stories.
+// the market's news.
 type marketView struct {
 	*ui.BaseView
 	hands
@@ -160,7 +160,7 @@ func (v *marketView) Draw() {
 		v.rowsShown = [3]int{}
 	}
 
-	// Stories beside what is trending and who reports.
+	// The market's news beside what is trending and who reports.
 	if y < h-2 {
 		side := 0
 		if cw >= 100 {
@@ -174,7 +174,7 @@ func (v *marketView) Draw() {
 		if d.mkt.col == 3 {
 			label = th.AccentStrong
 		}
-		text(v, x0, y, tracked("TOP STORIES"), label, storyW)
+		text(v, x0, y, tracked("MARKET NEWS"), label, storyW)
 		arts := d.mkt.stories
 		switch {
 		case len(arts) > 0:
@@ -185,9 +185,9 @@ func (v *marketView) Draw() {
 			rows, first, last := d.layoutStories(arts, storyW+1, sel, storyOpts{focused: d.mkt.col == 3})
 			v.storyHits = d.drawStoryRows(v, x0-1, y+1, storyW+1, h-y-1, rows, first, last, sel, &v.storyTop)
 		case d.mkt.storiesErr != nil:
-			text(v, x0, y+1, "No stories: "+d.mkt.storiesErr.Error(), th.Down, storyW)
+			text(v, x0, y+1, "No market news right now. "+sentence(d.mkt.storiesErr), th.Down, storyW)
 		default:
-			text(v, x0, y+1, "Fetching the top stories.", th.Faint, storyW)
+			text(v, x0, y+1, "Fetching the market's news.", th.Faint, storyW)
 		}
 		if side > 0 {
 			v.drawSide(x0+storyW+4, y, side, h-y)

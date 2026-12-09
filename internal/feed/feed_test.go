@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -352,6 +353,80 @@ func TestClientAgainstFakeServer(t *testing.T) {
 	}
 	if hits["/v7/finance/spark"] != before {
 		t.Error("a cooled-down host was asked anyway")
+	}
+}
+
+func TestMarketNews(t *testing.T) {
+	// CNBC's first story is marked as paid for, to see it left out.
+	cnbc := strings.Replace(string(fixture(t, "cnbc_top.xml")), "<metadata:sponsored>false", "<metadata:sponsored>true", 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/rs/search/combinedcms/view.xml":
+			if r.URL.Query().Get("id") == "100003114" {
+				w.Write([]byte(cnbc))
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError) // economy is down
+		case "/public/rss/mw_topstories":
+			w.Write(fixture(t, "marketwatch.xml"))
+		case "/public/rss/mw_bulletins":
+			w.Write(fixture(t, "mw_bulletins.xml"))
+		case "/public/rss/RSSMarketsMain":
+			w.Write(fixture(t, "wsj_markets.xml"))
+		case "/feeds/press_monetary.xml":
+			w.Write(fixture(t, "fed_monetary.xml"))
+		case "/rss/2.0/headline":
+			w.Write(fixture(t, "headline.xml"))
+		case "/v1/finance/search":
+			w.Write(fixture(t, "search.json"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	c := New()
+	c.Yahoo, c.YahooFeeds, c.DowJones, c.CNBC, c.Fed = srv.URL, srv.URL, srv.URL, srv.URL, srv.URL
+
+	arts, err := c.MarketNews(context.Background())
+	if err != nil {
+		t.Fatalf("a desk being down failed the lot: %v", err)
+	}
+	from := map[string]int{}
+	seen := map[string]bool{}
+	for i, a := range arts {
+		from[a.Publisher]++
+		if i > 0 && a.Time.After(arts[i-1].Time) {
+			t.Fatalf("not newest first at %d", i)
+		}
+		if arts[0].Time.Sub(a.Time) > newsHorizon {
+			t.Errorf("%q is from %s, past the horizon", a.Title, a.Time)
+		}
+		if seen[a.ID] || seen[strings.ToLower(a.Title)] {
+			t.Errorf("%q twice", a.Title)
+		}
+		seen[a.ID], seen[strings.ToLower(a.Title)] = true, true
+		if strings.HasPrefix(a.Title, "Fed hikes rates and signals") {
+			t.Error("a sponsored story got in")
+		}
+		if slices.Contains(a.Symbols, "^GSPC") {
+			t.Errorf("%q is tagged with the index it was asked about", a.Title)
+		}
+		if a.Title == "Federal Reserve issues FOMC statement" && a.Summary != "" {
+			t.Errorf("the Fed's summary only repeats its title: %q", a.Summary)
+		}
+	}
+	for _, p := range []string{"CNBC", "MarketWatch", "WSJ", "Federal Reserve"} {
+		if from[p] == 0 {
+			t.Errorf("nothing from %s: %v", p, from)
+		}
+	}
+	if !seen["federal reserve issues fomc statement"] {
+		t.Error("the FOMC statement is missing")
+	}
+
+	c.CNBC, c.DowJones, c.Fed, c.YahooFeeds = "http://127.0.0.1:1", "http://127.0.0.1:1", "http://127.0.0.1:1", "http://127.0.0.1:1"
+	if _, err := c.MarketNews(context.Background()); err == nil {
+		t.Error("nothing reachable, and no error")
 	}
 }
 

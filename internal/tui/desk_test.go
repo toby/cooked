@@ -44,13 +44,21 @@ func fakeFeed(t *testing.T) *feed.Client {
 			w.Write(read("search.json"))
 		case strings.HasPrefix(r.URL.Path, "/api/quote/"):
 			w.Write(read("nasdaq_summary.json"))
+		case r.URL.Path == "/rs/search/combinedcms/view.xml":
+			w.Write(read("cnbc_top.xml"))
+		case r.URL.Path == "/public/rss/mw_topstories":
+			w.Write(read("marketwatch.xml"))
+		case r.URL.Path == "/public/rss/RSSMarketsMain":
+			w.Write(read("wsj_markets.xml"))
+		case r.URL.Path == "/feeds/press_monetary.xml":
+			w.Write(read("fed_monetary.xml"))
 		default:
 			http.NotFound(w, r)
 		}
 	}))
 	t.Cleanup(srv.Close)
 	c := feed.New()
-	c.Yahoo, c.YahooFeeds, c.Nasdaq, c.MarketWatch = srv.URL, srv.URL, srv.URL, srv.URL
+	c.Yahoo, c.YahooFeeds, c.Nasdaq, c.DowJones, c.CNBC, c.Fed = srv.URL, srv.URL, srv.URL, srv.URL, srv.URL, srv.URL
 	return c
 }
 
@@ -473,10 +481,14 @@ func TestDoneness(t *testing.T) {
 func TestDrawEveryScreenAtOddSizes(t *testing.T) {
 	d, _ := testDesk(t, "AAPL", "MSFT", "BTC-USD")
 	d.ensure(true)
+	d.goTo(screenWire) // fetches the market's news too
 	d.st.Positions["AAPL"] = store.Position{Shares: 2, Cost: 10}
-	for _, size := range [][2]int{{150, 42}, {84, 30}, {60, 16}, {30, 8}, {200, 60}} {
-		for _, s := range []screen{screenDesk, screenMarket, screenWire} {
-			d.screen = s
+	for _, size := range [][2]int{{150, 42}, {84, 30}, {60, 16}, {30, 8}, {200, 60}, {12, 4}} {
+		for _, s := range []screen{screenDesk, screenMarket, screenWire, screenWire + 1} {
+			d.screen, d.wireTab = s, wireYours
+			if s > screenWire {
+				d.screen, d.wireTab = screenWire, wireMarket
+			}
 			for _, card := range []func(){func() {}, func() { d.openHelp() }, func() { d.openSearch("ap") }, d.openPosition, d.openAlert, d.openAbout} {
 				card()
 				d.root.SetBounds(tv.NewRect(0, 0, size[0], size[1]))
@@ -576,4 +588,83 @@ func TestClickingAddAStock(t *testing.T) {
 	if d.card.kind != cardSearch {
 		t.Fatalf("clicking the add row opened %v", d.card.kind)
 	}
+}
+
+func TestWireCarriesTheMarket(t *testing.T) {
+	d, st := testDesk(t, "AAPL", "MSFT")
+	d.goTo(screenWire)
+	if d.wireTab != wireYours {
+		t.Fatal("the wire should open on your stocks")
+	}
+	if len(d.mkt.stories) == 0 {
+		t.Fatalf("going to the wire fetched no market news: %v", d.mkt.storiesErr)
+	}
+	if n := d.freshIn(d.mkt.stories); n != 0 {
+		t.Fatalf("%d market stories there at the start got a dot", n)
+	}
+
+	// A story arriving while you read your own is flagged on the other
+	// section's name.
+	d.mkt.stories = append([]feed.Article{{ID: "breaking", Title: "Breaking", Time: d.now()}}, d.mkt.stories...)
+	d.root.SetBounds(tv.NewRect(0, 0, 150, 42))
+	d.refresh()
+	d.root.Layout()
+	d.wire.Draw()
+	if row := screenRow(d.wire, 0, 150); !strings.Contains(row, "The market •") {
+		t.Fatalf("no dot on the market's tab: %q", row)
+	}
+
+	d.wireSel[wireYours] = 3
+	if !d.dispatch(d.bindings(), "tab") || d.wireTab != wireMarket {
+		t.Fatal("tab did not switch to the market")
+	}
+	if arts, _, _ := d.wireList(); arts[0].ID != "breaking" {
+		t.Fatalf("the market section shows %q first", arts[0].Title)
+	}
+	if saved, _ := st.Load(); saved.Wire != "market" {
+		t.Fatalf("the section was not remembered: %q", saved.Wire)
+	}
+	d.dispatch(d.bindings(), "down")
+	if d.freshIn(d.mkt.stories) != 0 {
+		t.Fatal("moving past the new story did not mark it seen")
+	}
+
+	// Clicking your stocks' name goes back, to where you were.
+	d.wire.Draw()
+	d.wire.HandleEvent(tv.MouseDownEvent{MouseEvent: tv.MouseEvent{Where: d.wire.tabs[wireYours].Origin, Buttons: tv.MbLeftButton}})
+	if d.wireTab != wireYours || d.wireSel[wireYours] != 3 {
+		t.Fatalf("click: section %d, selection %d", d.wireTab, d.wireSel[wireYours])
+	}
+
+	// The next run opens on the section you left it on.
+	saved, _ := st.Load()
+	saved.Wire = "market"
+	d2 := NewDesk(nil, NewTheme(false, false), d.feed, st, saved, d.now)
+	if d2.wireTab != wireMarket {
+		t.Fatal("a saved section was not restored")
+	}
+}
+
+func TestMarketNewsUnreachable(t *testing.T) {
+	d, _ := testDesk(t, "AAPL")
+	d.feed.CNBC, d.feed.DowJones, d.feed.Fed, d.feed.YahooFeeds = "http://127.0.0.1:1", "http://127.0.0.1:1", "http://127.0.0.1:1", "http://127.0.0.1:1"
+	d.wireTab = wireMarket
+	d.goTo(screenWire)
+	d.root.SetBounds(tv.NewRect(0, 0, 120, 30))
+	d.refresh()
+	d.root.Layout()
+	d.wire.Draw()
+	if row := screenRow(d.wire, 2, 120); !strings.Contains(row, "No market news right now. Can't reach") {
+		t.Fatalf("offline, the market section reads %q", row)
+	}
+}
+
+// screenRow is what a view shows on one row.
+func screenRow(v interface{ ScreenBuffer() []tv.ScreenCell }, y, w int) string {
+	var b strings.Builder
+	buf := v.ScreenBuffer()
+	for x := 0; x < w && y*w+x < len(buf); x++ {
+		b.WriteString(buf[y*w+x].Content)
+	}
+	return b.String()
 }

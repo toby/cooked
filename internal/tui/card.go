@@ -515,7 +515,7 @@ func (c *cardView) helpLines(w int) [][]span {
 	}
 	keyW := 12
 	var out [][]span
-	out = append(out, flow([]span{{"cooked tracks the market and its news from free sources: Yahoo Finance, Nasdaq and MarketWatch. Quotes may be delayed.", th.CardMuted}}, w)...)
+	out = append(out, flow([]span{{"cooked tracks the market and its news from free sources: Yahoo Finance, Nasdaq, CNBC, MarketWatch, the Wall Street Journal and the Federal Reserve. Quotes may be delayed.", th.CardMuted}}, w)...)
 	for _, sec := range sections {
 		out = append(out, nil, []span{{sec.name, th.CardTitle}})
 		seen := map[string]bool{}

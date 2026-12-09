@@ -193,14 +193,16 @@ func (v *newsView) HandleEvent(ev tv.Event) bool {
 	return false
 }
 
-// wireView is every headline about everything on the watchlist, with the
-// selected story's summary alongside when the screen is wide enough.
+// wireView is the news to read, in two sections: every headline about
+// everything on the watchlist, and the market's own news. The selected
+// story's summary sits alongside when the screen is wide enough.
 type wireView struct {
 	*ui.BaseView
 	hands
 	d    *Desk
-	top  int
+	top  [2]int // each section keeps its own scroll
 	hits []tv.Rect
+	tabs [2]tv.Rect
 }
 
 func newWireView(d *Desk) *wireView {
@@ -213,19 +215,70 @@ func (v *wireView) Draw() {
 	d, th := v.d, v.d.th
 	w, h := v.Size().X, v.Size().Y
 	blank(v, 0, 0, w, h)
+	v.hits, v.tabs = nil, [2]tv.Rect{}
+	defer func() {
+		v.forget()
+		for _, r := range v.tabs {
+			v.clickable(r)
+		}
+		for _, r := range v.hits {
+			v.clickable(r)
+		}
+	}()
 	if w <= 8 || h <= 2 {
 		return
 	}
-	text(v, 2, 0, tracked("THE WIRE"), th.AccentStrong, w-4)
-	arts, fetched, waiting := d.wireStories()
-	sub := "headlines on everything you watch"
-	if waiting > 0 {
-		sub += ", " + itoa(len(d.st.Watchlist)-waiting) + " of " + itoa(len(d.st.Watchlist)) + " in"
-	} else if !fetched.IsZero() {
-		sub += ", " + agoLong(fetched, d.now())
+
+	// The sections are named like the screens in the header, the one
+	// showing in saffron, and the other dotted when it has stories that
+	// came in since you last looked.
+	yours, _, _ := d.wireStories()
+	unseen := [2]int{d.freshIn(yours), d.freshIn(d.mkt.stories)}
+	var tabs [2][]span
+	tabsW := 1
+	for i, name := range wireTabNames {
+		attr := th.Muted
+		if wireTab(i) == d.wireTab {
+			attr = th.AccentStrong
+		}
+		tabs[i] = []span{{" " + name, attr}}
+		if wireTab(i) != d.wireTab && unseen[i] > 0 {
+			tabs[i] = append(tabs[i], span{" •", th.AccentStrong})
+		}
+		tabs[i] = append(tabs[i], span{" ", attr})
+		tabsW += spansWidth(tabs[i]...)
 	}
-	text(v, 2+tv.MeasureText(tracked("THE WIRE"))+3, 0, sub, th.Faint, w-20)
+	x := 1
+	if title := tracked("THE WIRE"); 2+tv.MeasureText(title)+2+tabsW <= w-1 {
+		x = 2 + text(v, 2, 0, title, th.Label, w-4) + 2
+	}
+	for i, parts := range tabs {
+		n := spansWidth(parts...)
+		if x+n > w-1 {
+			break // a section is named whole or not at all; tab still reaches it
+		}
+		spans(v, x, 0, n, parts...)
+		v.tabs[i] = tv.NewRect(x, 0, n, 1)
+		x += n + 1
+	}
+
+	arts, fetched, waiting := d.wireList()
+	status := agoLong(fetched, d.now())
+	if d.wireTab == wireYours && waiting > 0 {
+		status = itoa(len(d.st.Watchlist)-waiting) + " of " + itoa(len(d.st.Watchlist)) + " in"
+	}
+	if sw := tv.MeasureText(status); status != "" && x+2+sw <= w-2 {
+		textRight(v, 0, 0, status, th.Faint, w-2)
+	}
+
+	market := d.wireTab == wireMarket
 	switch {
+	case len(arts) == 0 && market && d.mkt.storiesErr != nil:
+		text(v, 2, 2, "No market news right now. "+sentence(d.mkt.storiesErr), th.Down, w-4)
+		return
+	case len(arts) == 0 && market && waiting > 0:
+		text(v, 2, 2, "Fetching the market's news.", th.Faint, w-4)
+		return
 	case len(arts) == 0 && waiting > 0:
 		text(v, 2, 2, "Listening to the wire.", th.Faint, w-4)
 		return
@@ -238,18 +291,15 @@ func (v *wireView) Draw() {
 	if preview {
 		listW = min(w*60/100, storyGeometry(1000).headX+measure+3+22+1)
 	}
-	d.wireSel = max(0, min(d.wireSel, len(arts)-1))
-	rows, first, last := d.layoutStories(arts, listW, d.wireSel, storyOpts{focused: true, dots: true, roomy: true, tickers: true})
-	v.hits = d.drawStoryRows(v, 1, 2, listW, h-2, rows, first, last, d.wireSel, &v.top)
-	v.forget()
-	for _, r := range v.hits {
-		v.clickable(r)
-	}
+	sel := &d.wireSel[d.wireTab]
+	*sel = max(0, min(*sel, len(arts)-1))
+	rows, first, last := d.layoutStories(arts, listW, *sel, storyOpts{focused: true, dots: true, roomy: true, tickers: true})
+	v.hits = d.drawStoryRows(v, 1, 2, listW, h-2, rows, first, last, *sel, &v.top[d.wireTab])
 	if preview {
 		px := listW + 3
 		vrule(v, px, 2, h-2, th.G.VRule, th.Rule)
 		pw := min(w-px-5, measure)
-		used := d.drawArticle(v, arts[d.wireSel], px+3, 2, pw, h-3, false)
+		used := d.drawArticle(v, arts[*sel], px+3, 2, pw, h-3, false)
 		if 2+used+1 < h {
 			spans(v, px+3, 2+used+1, pw,
 				span{"enter", th.Key}, span{" reads it   ", th.Faint},
@@ -258,7 +308,8 @@ func (v *wireView) Draw() {
 	}
 }
 
-// HandleEvent: click picks, click again reads.
+// HandleEvent: click a section to show it; click a story to pick it, and
+// again to read it.
 func (v *wireView) HandleEvent(ev tv.Event) bool {
 	d := v.d
 	v.follow(ev)
@@ -266,23 +317,31 @@ func (v *wireView) HandleEvent(ev tv.Event) bool {
 	if !ok {
 		return false
 	}
-	arts, _, _ := d.wireStories()
+	arts, _, _ := d.wireList()
+	sel := &d.wireSel[d.wireTab]
 	switch ev.Kind() {
 	case tv.EvMouseWheel:
 		if m.Wheel&tv.MwUp != 0 {
-			d.wireSel = max(d.wireSel-1, 0)
+			*sel = max(*sel-1, 0)
 		} else if m.Wheel&tv.MwDown != 0 {
-			d.wireSel = min(d.wireSel+1, max(len(arts)-1, 0))
+			*sel = min(*sel+1, max(len(arts)-1, 0))
 		}
 		d.refresh()
 		return true
 	case tv.EvMouseDown:
+		for i, r := range v.tabs {
+			if r.Contains(m.Where) {
+				d.setWireTab(wireTab(i))
+				d.refresh()
+				return true
+			}
+		}
 		for i, r := range v.hits {
 			if r.Contains(m.Where) && i < len(arts) {
-				if d.wireSel == i {
+				if *sel == i {
 					d.openReader(arts[i])
 				}
-				d.wireSel = i
+				*sel = i
 				d.refresh()
 				return true
 			}

@@ -25,10 +25,12 @@ type Client struct {
 	HTTP *http.Client
 
 	// Base URLs, so tests can point them at a fake server.
-	Yahoo       string // query1.finance.yahoo.com
-	YahooFeeds  string // feeds.finance.yahoo.com
-	Nasdaq      string // api.nasdaq.com
-	MarketWatch string // feeds.content.dowjones.io
+	Yahoo      string // query1.finance.yahoo.com
+	YahooFeeds string // feeds.finance.yahoo.com
+	Nasdaq     string // api.nasdaq.com
+	DowJones   string // feeds.content.dowjones.io: MarketWatch and the WSJ
+	CNBC       string // search.cnbc.com
+	Fed        string // www.federalreserve.gov
 
 	mu        sync.Mutex
 	coolUntil map[string]time.Time // host -> when to try again after a 429
@@ -37,12 +39,14 @@ type Client struct {
 // New returns a client for the real endpoints.
 func New() *Client {
 	return &Client{
-		HTTP:        &http.Client{Timeout: 12 * time.Second},
-		Yahoo:       "https://query1.finance.yahoo.com",
-		YahooFeeds:  "https://feeds.finance.yahoo.com",
-		Nasdaq:      "https://api.nasdaq.com",
-		MarketWatch: "https://feeds.content.dowjones.io",
-		coolUntil:   map[string]time.Time{},
+		HTTP:       &http.Client{Timeout: 12 * time.Second},
+		Yahoo:      "https://query1.finance.yahoo.com",
+		YahooFeeds: "https://feeds.finance.yahoo.com",
+		Nasdaq:     "https://api.nasdaq.com",
+		DowJones:   "https://feeds.content.dowjones.io",
+		CNBC:       "https://search.cnbc.com",
+		Fed:        "https://www.federalreserve.gov",
+		coolUntil:  map[string]time.Time{},
 	}
 }
 
@@ -82,6 +86,10 @@ func Source(host string) string {
 		return "Nasdaq"
 	case strings.HasSuffix(host, "dowjones.io"), strings.HasSuffix(host, "marketwatch.com"):
 		return "MarketWatch"
+	case strings.HasSuffix(host, "cnbc.com"):
+		return "CNBC"
+	case strings.HasSuffix(host, "federalreserve.gov"):
+		return "the Federal Reserve"
 	}
 	return host
 }

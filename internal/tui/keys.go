@@ -158,8 +158,8 @@ func (d *Desk) globalBindings() []binding {
 	onDesk := func() bool { return d.screen == screenDesk }
 	bs := []binding{
 		{keys: []string{"/"}, title: "Add a stock (from anywhere)", run: func() { d.openSearch("") }},
-		{keys: []string{"m"}, hint: "market", title: "The market: heat, movers, stories", run: func() { d.toggle(screenMarket) }},
-		{keys: []string{"n"}, hint: "wire", title: "The wire: news on everything you watch", run: func() { d.toggle(screenWire) }},
+		{keys: []string{"m"}, hint: "market", title: "The market: heat, movers, news", run: func() { d.toggle(screenMarket) }},
+		{keys: []string{"n"}, hint: "wire", title: "The wire: news on your stocks and on the market", run: func() { d.toggle(screenWire) }},
 		{keys: []string{"c"}, hint: "chart", title: "Cycle the chart: area, line, bars, candles", run: d.cycleStyle, ok: onDesk},
 		{keys: []string{"]"}, show: "[ ]", hint: "range", title: "Next or previous chart range (or 1-8)", run: func() { d.setRange(d.rangeIdx + 1) }, ok: onDesk},
 		{keys: []string{"["}, run: func() { d.setRange(d.rangeIdx - 1) }, ok: onDesk},
@@ -303,16 +303,23 @@ func (d *Desk) marketBindings() []binding {
 }
 
 func (d *Desk) wireBindings() []binding {
-	arts := func() []feed.Article { a, _, _ := d.wireStories(); return a }
+	arts := func() []feed.Article { a, _, _ := d.wireList(); return a }
 	has := func() bool { return len(arts()) > 0 }
-	cur := func() feed.Article { a := arts(); return a[min(d.wireSel, len(a)-1)] }
+	sel := &d.wireSel[d.wireTab]
+	cur := func() feed.Article { a := arts(); return a[max(min(*sel, len(a)-1), 0)] }
+	other := wireMarket
+	if d.wireTab == wireMarket {
+		other = wireYours
+	}
 	return []binding{
-		{keys: []string{"up", "k"}, show: "↑↓", hint: "story", title: "Move through the wire", run: func() { d.markSeen([]feed.Article{cur()}); d.wireSel = max(d.wireSel-1, 0) }, ok: has},
-		{keys: []string{"down", "j"}, run: func() { d.markSeen([]feed.Article{cur()}); d.wireSel = min(d.wireSel+1, len(arts())-1) }, ok: has},
-		{keys: []string{"pgup"}, run: func() { d.wireSel = max(d.wireSel-10, 0) }, ok: has},
-		{keys: []string{"pgdn"}, run: func() { d.wireSel = min(d.wireSel+10, len(arts())-1) }, ok: has},
-		{keys: []string{"home", "g"}, run: func() { d.wireSel = 0 }, ok: has},
-		{keys: []string{"end", "G"}, run: func() { d.wireSel = len(arts()) - 1 }, ok: has},
+		{primary: true, keys: []string{"tab"}, hint: strings.ToLower(wireTabNames[other]), title: "Switch the wire between your stocks and the market", run: func() { d.setWireTab(other) }},
+		{keys: []string{"shift+tab", "left", "right", "h", "l"}, run: func() { d.setWireTab(other) }},
+		{keys: []string{"up", "k"}, show: "↑↓", hint: "story", title: "Move through the wire", run: func() { d.markSeen([]feed.Article{cur()}); *sel = max(*sel-1, 0) }, ok: has},
+		{keys: []string{"down", "j"}, run: func() { d.markSeen([]feed.Article{cur()}); *sel = min(*sel+1, len(arts())-1) }, ok: has},
+		{keys: []string{"pgup"}, run: func() { *sel = max(*sel-10, 0) }, ok: has},
+		{keys: []string{"pgdn"}, run: func() { *sel = min(*sel+10, len(arts())-1) }, ok: has},
+		{keys: []string{"home", "g"}, run: func() { *sel = 0 }, ok: has},
+		{keys: []string{"end", "G"}, run: func() { *sel = len(arts()) - 1 }, ok: has},
 		{keys: []string{"enter"}, hint: "read", title: "Read the story's summary", run: func() { d.openReader(cur()) }, ok: has},
 		{keys: []string{"o"}, hint: "open", title: "Open the story in a browser", run: func() { d.openStory(cur()) }, ok: has},
 		{keys: []string{"y"}, title: "Copy the story's link", run: func() { d.copy(cur().Link, "Copied the link.") }, ok: has},
