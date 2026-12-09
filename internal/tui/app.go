@@ -22,6 +22,7 @@ type Options struct {
 	ASCII  bool   // no box drawing or symbols beyond ASCII
 	Symbol string // a symbol to open on, added if new
 	Screen string // "desk", "market" or "wire"
+	Theme  string // "auto", "dark" or "light"
 }
 
 // Run runs cooked until you quit, and returns a line worth printing after.
@@ -31,6 +32,12 @@ func Run(opt Options) (string, error) {
 		return "", fmt.Errorf("couldn't read %s: %w", opt.Store.Path, err)
 	}
 	th := NewTheme(opt.Mono, opt.ASCII)
+	switch opt.Theme {
+	case "dark":
+		th.Force(false)
+	case "light":
+		th.Force(true)
+	}
 	app := ui.NewApplication(
 		ui.WithTitle("cooked"),
 		ui.WithAltScreen(true),
@@ -51,6 +58,7 @@ func Run(opt Options) (string, error) {
 		Timeout: 150 * time.Millisecond,
 	}).Execute[tv.DefaultColorsEvent](); err == nil {
 		th.SetBackground(colors.Background)
+		app.SetTheme(th.Palette())
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

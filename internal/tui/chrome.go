@@ -2,6 +2,7 @@ package tui
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	tv "altscreen.io/mosaic"
@@ -136,12 +137,27 @@ func (v *headerView) clock() []span {
 		dot, word, attr = th.G.Shut, "closed", th.Muted
 		next = "opens in " + countdown(nextOpen(h, now).Sub(now))
 	}
-	return []span{
-		{dot + " ", attr},
-		{word, attr.WithTextAttr(tv.AttrBold)},
-		{"  " + next + "  ", th.Muted},
-		{local, th.Text},
+	out := []span{{dot + " ", attr}, {word, attr.WithTextAttr(tv.AttrBold)}}
+	if p, ok := sessionPeriod(h, now); ok && th.G.Track == "━" {
+		// How far through the session we are, as a short rule.
+		const n = 12
+		done := int(float64(n) * float64(now.Sub(p.Start)) / float64(p.End.Sub(p.Start)))
+		done = max(0, min(done, n))
+		out = append(out, span{"  ", th.Muted},
+			span{strings.Repeat("━", done), attr},
+			span{strings.Repeat("─", n-done), th.Rule})
 	}
+	return append(out, span{"  " + next + "  ", th.Muted}, span{local, th.Text})
+}
+
+// sessionPeriod is the trading period under way, if any.
+func sessionPeriod(h feed.Hours, t time.Time) (feed.Period, bool) {
+	for _, p := range []feed.Period{h.Pre, h.Regular, h.Post} {
+		if p.Contains(t) {
+			return p, true
+		}
+	}
+	return feed.Period{}, false
 }
 
 // nextOpen is the next regular open after t, skipping weekends. Holidays

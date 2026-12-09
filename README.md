@@ -60,6 +60,7 @@ the selected story's summary alongside.
 | `c` | chart style |
 | `p` | record what you hold of it: shares and price paid |
 | `!` | set a price alert; it fires once, with a bell and a desktop notice |
+| `i` | about the company: what it does, its sector, dividend and target |
 | `enter` | read a story's summary |
 | `o` / `y` | open in the browser / copy the link |
 | `m` / `n` | the market / the wire (again, or `esc`, to come back) |
@@ -94,8 +95,9 @@ The watchlist, positions, alerts, chart range and style are kept in
 plain JSON, written atomically, so editing it by hand is fine while cooked
 is not running.
 
-`--mono` (or `NO_COLOR`) draws without colour, `--ascii` with plain ASCII
-only.
+cooked asks the terminal for its background and picks a dark or light look
+to suit; `--theme dark` or `--theme light` overrides it. `--mono` (or
+`NO_COLOR`) draws without colour, `--ascii` with plain ASCII only.
 
 ## Building
 

@@ -20,6 +20,7 @@ func main() {
 		mono   = flag.Bool("mono", os.Getenv("NO_COLOR") != "", "draw without colour (also NO_COLOR)")
 		ascii  = flag.Bool("ascii", false, "draw with plain ASCII only")
 		screen = flag.String("screen", "desk", "open on the desk, market or wire")
+		theme  = flag.String("theme", "auto", "auto picks dark or light from the terminal's background")
 	)
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: cooked [flags] [SYMBOL]\n\n")
@@ -27,6 +28,12 @@ func main() {
 		flag.PrintDefaults()
 	}
 	flag.Parse()
+	switch *theme {
+	case "auto", "dark", "light":
+	default:
+		fmt.Fprintf(os.Stderr, "cooked: unknown theme %q (try auto, dark or light)\n", *theme)
+		os.Exit(2)
+	}
 	switch *screen {
 	case "desk", "market", "wire":
 	default:
@@ -40,6 +47,7 @@ func main() {
 		ASCII:  *ascii,
 		Symbol: strings.ToUpper(strings.TrimSpace(flag.Arg(0))),
 		Screen: *screen,
+		Theme:  *theme,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cooked:", err)

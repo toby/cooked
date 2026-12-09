@@ -32,31 +32,46 @@ func (c rgb) luma() float64 {
 	return (0.2126*float64(c.r) + 0.7152*float64(c.g) + 0.0722*float64(c.b)) / 255
 }
 
-var (
-	toneFlour   = rgb{0xec, 0xe5, 0xd5}
-	toneAsh     = rgb{0x8f, 0x88, 0x7c}
-	toneSmoke   = rgb{0x62, 0x5c, 0x53}
-	toneSoot    = rgb{0x38, 0x34, 0x2f}
-	toneBasil   = rgb{0x7d, 0xd8, 0x8f}
-	toneChili   = rgb{0xff, 0x6b, 0x57}
-	toneSaffron = rgb{0xff, 0xb8, 0x4d}
-	toneSalt    = rgb{0x8a, 0xc6, 0xe6}
-	tonePlum    = rgb{0xc4, 0x9c, 0xf2}
-	tonePaper   = rgb{0xf4, 0xea, 0xd3}
-	toneInk     = rgb{0x1e, 0x1b, 0x17}
-	toneCrust   = rgb{0x8c, 0x6c, 0x48}
-	// Darker siblings that stay legible on paper.
-	toneLeaf  = rgb{0x2a, 0x84, 0x47}
-	toneRust  = rgb{0xc0, 0x3a, 0x22}
-	toneAmber = rgb{0xa8, 0x62, 0x00}
-	// The background gradients fade into when the terminal does not say.
-	toneNight = rgb{0x16, 0x14, 0x12}
-)
+// tones are the colours of one look.
+type tones struct {
+	flour, ash, smoke, soot rgb // text, muted, faint, rules
+	basil, chili            rgb // up, down
+	saffron, salt, plum     rgb // accent, information, after hours
+	paper, ink, crust       rgb // cards: their ground, their text, their frame
+	leaf, rust, amber       rgb // up, down and keys, legible on the card
+	night                   rgb // the background gradients fade into, as guessed
+}
+
+// darkTones are for a dark terminal: warm ink on its background, and cream
+// butcher paper on top.
+var darkTones = tones{
+	flour: rgb{0xec, 0xe5, 0xd5}, ash: rgb{0x8f, 0x88, 0x7c}, smoke: rgb{0x62, 0x5c, 0x53}, soot: rgb{0x38, 0x34, 0x2f},
+	basil: rgb{0x7d, 0xd8, 0x8f}, chili: rgb{0xff, 0x6b, 0x57},
+	saffron: rgb{0xff, 0xb8, 0x4d}, salt: rgb{0x8a, 0xc6, 0xe6}, plum: rgb{0xc4, 0x9c, 0xf2},
+	paper: rgb{0xf4, 0xea, 0xd3}, ink: rgb{0x1e, 0x1b, 0x17}, crust: rgb{0x8c, 0x6c, 0x48},
+	leaf: rgb{0x2a, 0x84, 0x47}, rust: rgb{0xc0, 0x3a, 0x22}, amber: rgb{0xa8, 0x62, 0x00},
+	night: rgb{0x16, 0x14, 0x12},
+}
+
+// lightTones are for a light terminal: dark ink and deeper hues on its
+// background, and the cards turned over, dark paper with light ink, so
+// they still read as on top.
+var lightTones = tones{
+	flour: rgb{0x2b, 0x27, 0x22}, ash: rgb{0x74, 0x6c, 0x60}, smoke: rgb{0x9e, 0x96, 0x89}, soot: rgb{0xd6, 0xce, 0xc0},
+	basil: rgb{0x1c, 0x84, 0x45}, chili: rgb{0xcc, 0x38, 0x26},
+	saffron: rgb{0xb0, 0x62, 0x00}, salt: rgb{0x1d, 0x6b, 0x96}, plum: rgb{0x76, 0x48, 0xbd},
+	paper: rgb{0x2a, 0x25, 0x20}, ink: rgb{0xf1, 0xe9, 0xd8}, crust: rgb{0xa0, 0x80, 0x5a},
+	leaf: rgb{0x7d, 0xd8, 0x8f}, rust: rgb{0xff, 0x7a, 0x63}, amber: rgb{0xff, 0xb8, 0x4d},
+	night: rgb{0xfa, 0xf7, 0xf0},
+}
 
 // Theme is every style cooked draws with.
 type Theme struct {
-	Mono bool
-	bg   rgb // the terminal's background, as best known
+	Mono   bool
+	Light  bool // the terminal's background is light
+	forced bool // --theme chose the look
+	t      tones
+	bg     rgb // the terminal's background, as best known
 
 	Text, Strong, Muted, Faint, Rule, Label tv.StyleAttr
 	Up, Down, Flat, UpStrong, DownStrong    tv.StyleAttr
@@ -106,7 +121,7 @@ var asciiGlyphs = Glyphs{
 // NewTheme builds the look. mono drops colour for weight and reverse video;
 // ascii keeps every glyph to plain ASCII.
 func NewTheme(mono, ascii bool) *Theme {
-	th := &Theme{Mono: mono, bg: toneNight, G: unicodeGlyphs}
+	th := &Theme{Mono: mono, t: darkTones, bg: darkTones.night, G: unicodeGlyphs}
 	if ascii {
 		th.G = asciiGlyphs
 	}
@@ -114,14 +129,36 @@ func NewTheme(mono, ascii bool) *Theme {
 	return th
 }
 
+// Force picks the light or dark look whatever the terminal says.
+func (th *Theme) Force(light bool) {
+	th.forced = true
+	th.Light = light
+	th.t = darkTones
+	if light {
+		th.t = lightTones
+	}
+	th.bg = th.t.night
+	th.build()
+}
+
 // SetBackground tells the theme what the terminal's background really is,
-// so gradients fade into it rather than into a guess.
+// so gradients fade into it rather than into a guess, and the look suits it.
 func (th *Theme) SetBackground(c tv.Color) {
 	if !c.IsRGB() {
 		return
 	}
 	r, g, b := c.RGBComponents()
 	th.bg = rgb{r, g, b}
+	if th.forced {
+		th.build()
+		return
+	}
+	th.Light = th.bg.luma() > 0.55
+	th.t = darkTones
+	if th.Light {
+		th.t = lightTones
+	}
+	th.build()
 }
 
 func (th *Theme) build() {
@@ -129,42 +166,42 @@ func (th *Theme) build() {
 	on := func(f, b rgb) tv.StyleAttr { return tv.MakeStyleAttr(f.color(), b.color()) }
 	bold := func(a tv.StyleAttr) tv.StyleAttr { return a.WithTextAttr(tv.AttrBold) }
 
-	th.Text = fg(toneFlour)
-	th.Strong = bold(fg(toneFlour))
-	th.Muted = fg(toneAsh)
-	th.Faint = fg(toneSmoke)
-	th.Rule = fg(toneSoot)
-	th.Label = bold(fg(toneAsh))
-	th.Up = fg(toneBasil)
-	th.Down = fg(toneChili)
-	th.Flat = fg(toneAsh)
-	th.UpStrong = bold(fg(toneBasil))
-	th.DownStrong = bold(fg(toneChili))
-	th.Accent = fg(toneSaffron)
-	th.AccentStrong = bold(fg(toneSaffron))
-	th.Key = fg(toneSaffron)
-	th.Select = bold(fg(toneSaffron))
-	th.Link = fg(toneSalt).WithTextAttr(tv.AttrUnderline)
-	th.Info = fg(toneSalt)
-	th.Plum = fg(tonePlum)
-	th.Wordmark = bold(fg(toneSaffron))
-	th.Field = fg(toneFlour)
-	th.Placeholder = fg(toneSmoke).WithTextAttr(tv.AttrItalic)
-	th.Caret = on(toneInk, toneSaffron)
+	th.Text = fg(th.t.flour)
+	th.Strong = bold(fg(th.t.flour))
+	th.Muted = fg(th.t.ash)
+	th.Faint = fg(th.t.smoke)
+	th.Rule = fg(th.t.soot)
+	th.Label = bold(fg(th.t.ash))
+	th.Up = fg(th.t.basil)
+	th.Down = fg(th.t.chili)
+	th.Flat = fg(th.t.ash)
+	th.UpStrong = bold(fg(th.t.basil))
+	th.DownStrong = bold(fg(th.t.chili))
+	th.Accent = fg(th.t.saffron)
+	th.AccentStrong = bold(fg(th.t.saffron))
+	th.Key = fg(th.t.saffron)
+	th.Select = bold(fg(th.t.saffron))
+	th.Link = fg(th.t.salt).WithTextAttr(tv.AttrUnderline)
+	th.Info = fg(th.t.salt)
+	th.Plum = fg(th.t.plum)
+	th.Wordmark = bold(fg(th.t.saffron))
+	th.Field = fg(th.t.flour)
+	th.Placeholder = fg(th.t.smoke).WithTextAttr(tv.AttrItalic)
+	th.Caret = on(th.t.ink, th.t.saffron)
 
-	th.Card = on(toneInk, tonePaper)
-	th.CardMuted = on(toneCrust, tonePaper)
-	th.CardStrong = bold(on(toneInk, tonePaper))
-	th.CardFrame = on(toneCrust, tonePaper)
-	th.CardRule = on(mix(tonePaper, toneCrust, 0.45), tonePaper)
-	th.CardTitle = bold(on(toneRust, tonePaper))
-	th.CardKey = bold(on(toneAmber, tonePaper))
-	th.CardUp = bold(on(toneLeaf, tonePaper))
-	th.CardDown = bold(on(toneRust, tonePaper))
-	th.CardSelect = bold(on(tonePaper, toneInk))
-	th.CardField = on(toneInk, mix(tonePaper, toneCrust, 0.18))
-	th.CardCaret = on(tonePaper, toneRust)
-	th.CardPlaceholder = on(toneCrust, mix(tonePaper, toneCrust, 0.18)).WithTextAttr(tv.AttrItalic)
+	th.Card = on(th.t.ink, th.t.paper)
+	th.CardMuted = on(th.t.crust, th.t.paper)
+	th.CardStrong = bold(on(th.t.ink, th.t.paper))
+	th.CardFrame = on(th.t.crust, th.t.paper)
+	th.CardRule = on(mix(th.t.paper, th.t.crust, 0.45), th.t.paper)
+	th.CardTitle = bold(on(th.t.rust, th.t.paper))
+	th.CardKey = bold(on(th.t.amber, th.t.paper))
+	th.CardUp = bold(on(th.t.leaf, th.t.paper))
+	th.CardDown = bold(on(th.t.rust, th.t.paper))
+	th.CardSelect = bold(on(th.t.paper, th.t.ink))
+	th.CardField = on(th.t.ink, mix(th.t.paper, th.t.crust, 0.18))
+	th.CardCaret = on(th.t.paper, th.t.rust)
+	th.CardPlaceholder = on(th.t.crust, mix(th.t.paper, th.t.crust, 0.18)).WithTextAttr(tv.AttrItalic)
 
 	if th.Mono {
 		plain := tv.MakeStyleAttr(tv.CDefault, tv.CDefault)
@@ -239,12 +276,12 @@ func (th *Theme) Pill(delta float64) tv.StyleAttr {
 	if th.Mono {
 		return th.MoveStrong(delta)
 	}
-	hue := toneAsh
+	hue := th.t.ash
 	switch {
 	case delta > 0:
-		hue = toneBasil
+		hue = th.t.basil
 	case delta < 0:
-		hue = toneChili
+		hue = th.t.chili
 	}
 	return tv.MakeStyleAttr(hue.color(), mix(th.bg, hue, 0.16).color())
 }
@@ -258,17 +295,17 @@ func (th *Theme) Flash(delta float64, fade float64) tv.StyleAttr {
 		}
 		return th.Strong
 	}
-	hue := toneBasil
+	hue := th.t.basil
 	if delta < 0 {
-		hue = toneChili
+		hue = th.t.chili
 	}
 	if fade <= 0 {
 		return th.Strong
 	}
 	back := mix(th.bg, hue, 0.55*fade)
-	front := mix(toneFlour, toneInk, fade*0.9)
+	front := darkTones.ink // whichever of ink or flour reads on the flash
 	if back.luma() < 0.45 {
-		front = toneFlour
+		front = darkTones.flour
 	}
 	return tv.MakeStyleAttr(front.color(), back.color()).WithTextAttr(tv.AttrBold)
 }
@@ -284,15 +321,15 @@ func (th *Theme) Heat(pct float64) (tile tv.StyleAttr, faint tv.StyleAttr) {
 		return th.Text, th.Muted
 	}
 	t := math.Min(math.Abs(pct)/3, 1)
-	base := mix(th.bg, toneSoot, 0.8)
-	hue := toneBasil
+	base := mix(th.bg, th.t.soot, 0.8)
+	hue := th.t.basil
 	if pct < 0 {
-		hue = toneChili
+		hue = th.t.chili
 	}
 	back := mix(base, hue, 0.12+0.7*math.Sqrt(t))
-	front := toneFlour
+	front := darkTones.flour
 	if back.luma() > 0.5 {
-		front = toneInk
+		front = darkTones.ink
 	}
 	return tv.MakeStyleAttr(front.color(), back.color()).WithTextAttr(tv.AttrBold),
 		tv.MakeStyleAttr(mix(back, front, 0.7).color(), back.color())
@@ -304,9 +341,9 @@ func (th *Theme) Shade(up bool, depth float64) tv.StyleAttr {
 	if th.Mono {
 		return th.Text
 	}
-	hue := toneBasil
+	hue := th.t.basil
 	if !up {
-		hue = toneChili
+		hue = th.t.chili
 	}
 	return tv.MakeStyleAttr(mix(hue, th.bg, depth).color(), tv.CDefault)
 }
@@ -317,19 +354,19 @@ func (th *Theme) Tag(up bool) tv.StyleAttr {
 	if th.Mono {
 		return th.Strong.WithTextAttr(tv.AttrReverse)
 	}
-	hue := toneBasil
+	hue := th.t.basil
 	if !up {
-		hue = toneChili
+		hue = th.t.chili
 	}
-	return tv.MakeStyleAttr(toneInk.color(), hue.color()).WithTextAttr(tv.AttrBold)
+	return tv.MakeStyleAttr(th.t.ink.color(), hue.color()).WithTextAttr(tv.AttrBold)
 }
 
 // Wash is the faint tint under a chart's line: the move's hue mixed into
 // the background at alpha.
 func (th *Theme) Wash(up bool, alpha float64) tv.Color {
-	hue := toneBasil
+	hue := th.t.basil
 	if !up {
-		hue = toneChili
+		hue = th.t.chili
 	}
 	return mix(th.bg, hue, alpha).color()
 }
@@ -348,11 +385,11 @@ func (th *Theme) Volume(up bool) tv.StyleAttr {
 	if th.Mono {
 		return th.Muted
 	}
-	hue := toneBasil
+	hue := th.t.basil
 	if !up {
-		hue = toneChili
+		hue = th.t.chili
 	}
-	return tv.MakeStyleAttr(mix(toneSoot, hue, 0.35).color(), tv.CDefault)
+	return tv.MakeStyleAttr(mix(th.t.soot, hue, 0.35).color(), tv.CDefault)
 }
 
 // Palette dresses mosaic's own widgets in butcher paper, should any appear.
@@ -363,14 +400,14 @@ func (th *Theme) Palette() *style.Palette {
 	on := func(f, b rgb) tv.StyleAttr { return tv.MakeStyleAttr(f.color(), b.color()) }
 	b := style.NewPaletteBuilder(&style.DefaultPalette)
 	for role, attr := range map[style.PaletteRole]tv.StyleAttr{
-		style.PalDefault:      on(toneInk, tonePaper),
-		style.PalText:         on(toneInk, tonePaper),
-		style.PalFrame:        on(toneCrust, tonePaper),
-		style.PalTitle:        on(toneRust, tonePaper),
-		style.PalTitleFocused: on(toneRust, tonePaper),
-		style.PalListDefault:  on(toneInk, tonePaper),
-		style.PalListSelected: on(toneRust, tonePaper).WithTextAttr(tv.AttrBold),
-		style.PalListFocused:  on(toneRust, tonePaper).WithTextAttr(tv.AttrBold),
+		style.PalDefault:      on(th.t.ink, th.t.paper),
+		style.PalText:         on(th.t.ink, th.t.paper),
+		style.PalFrame:        on(th.t.crust, th.t.paper),
+		style.PalTitle:        on(th.t.rust, th.t.paper),
+		style.PalTitleFocused: on(th.t.rust, th.t.paper),
+		style.PalListDefault:  on(th.t.ink, th.t.paper),
+		style.PalListSelected: on(th.t.rust, th.t.paper).WithTextAttr(tv.AttrBold),
+		style.PalListFocused:  on(th.t.rust, th.t.paper).WithTextAttr(tv.AttrBold),
 	} {
 		b = b.Attr(role, attr)
 	}

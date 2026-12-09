@@ -111,9 +111,12 @@ func (d *Desk) ensure(force bool) {
 	}
 	sym := d.symbol()
 	if sym != "" && (force || now.Sub(d.selAt) >= settle) {
-		r := d.rng()
-		if e, ok := d.series[seriesKey(sym, r)]; !ok || now.Sub(e.fetched) >= d.seriesTTL(r, e) {
-			d.fetchSeries(sym, r)
+		// The day's series is always wanted: it carries the open and the
+		// extended-hours price whatever range the chart shows.
+		for _, r := range []feed.Range{d.rng(), feed.Ranges[0]} {
+			if e, ok := d.series[seriesKey(sym, r)]; !ok || now.Sub(e.fetched) >= d.seriesTTL(r, e) {
+				d.fetchSeries(sym, r)
+			}
 		}
 		if e, ok := d.news[sym]; !ok || now.Sub(e.fetched) >= ttlOr(newsEvery, e.err) {
 			d.fetchNews(sym)
