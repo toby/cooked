@@ -1,0 +1,15 @@
+{
+  "watchlist": ["AAPL", "NVDA", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "COST", "LLY", "BTC-USD"],
+  "positions": {
+    "AAPL":    {"shares": 60,   "cost": 212.40},
+    "NVDA":    {"shares": 150,  "cost": 168.30},
+    "MSFT":    {"shares": 25,   "cost": 402.10},
+    "GOOGL":   {"shares": 50,   "cost": 305.20},
+    "AMZN":    {"shares": 40,   "cost": 228.75},
+    "COST":    {"shares": 10,   "cost": 905.00},
+    "LLY":     {"shares": 6,    "cost": 1012.50},
+    "BTC-USD": {"shares": 0.25, "cost": 61200}
+  },
+  "range": "1D",
+  "chart": "area"
+}
