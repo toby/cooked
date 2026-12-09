@@ -44,12 +44,18 @@ for c in cues["cues"]:
     lines.append(f"Dialogue: 0,{ts(a)},{ts(b)},Cap,,0,0,0,,{text}")
 open(f"{d}/captions.ass", "w").write("\n".join(lines) + "\n")
 
+# vhs converts its frames with the bt601 matrix and tags nothing, so
+# players guess, and most guess bt709 for HD: the reds and greens shift.
+# Read it as bt601 and write it as bt709, tagged.
 vf = (
-    "pad=1920:1080:0:0:color=0x161412,"
+    "scale=in_color_matrix=bt601:in_range=tv:out_color_matrix=bt709:out_range=tv,"
+    "pad=1920:1080:0:0:black,"
     "drawbox=x=0:y=1000:w=1920:h=1:color=0x38342f:t=fill,"
-    f"ass={d}/captions.ass"
+    f"ass={d}/captions.ass,"
+    "format=yuv420p,"
+    "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
 )
 subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", f"{d}/raw.mp4", "-vf", vf,
-                "-c:v", "libx264", "-preset", "slow", "-crf", "18", "-pix_fmt", "yuv420p",
+                "-c:v", "libx264", "-preset", "slow", "-crf", "16", "-tune", "animation",
                 "-movflags", "+faststart", "-an", out], check=True)
 print(out, f"{dur:.1f}s, captions stretched by {scale:.4f}")

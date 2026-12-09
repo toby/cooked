@@ -88,11 +88,10 @@ tape = [
     "Set Padding 24",
     "Set Framerate 30",
     "Set TypingSpeed 90ms",
-    'Set Theme { "name": "cooked", "background": "#161412", "foreground": "#ece5d5", "cursor": "#e0a43a", '
-    '"selection": "#38342f", "black": "#161412", "red": "#d9604a", "green": "#7fae6a", "yellow": "#e0a43a", '
-    '"blue": "#8fa8c8", "magenta": "#b48ead", "cyan": "#88b8b0", "white": "#ece5d5", "brightBlack": "#625c53", '
-    '"brightRed": "#e8806a", "brightGreen": "#9cc888", "brightYellow": "#f0c060", "brightBlue": "#a8c0dc", '
-    '"brightMagenta": "#c8a8c4", "brightCyan": "#a8d0c8", "brightWhite": "#fffaf0" }',
+    # Black with white text, as kitty is set up here. cooked asks
+    # the terminal for its background and fades its gradients into it.
+    'Set Theme { "name": "kitty", "background": "#000000", "foreground": "#ffffff", "cursor": "#f8f8f2", '
+    '"selection": "#262d51", "black": "#000000", "brightBlack": "#625c53" }',
     "Hide",
     f'Type "source {S}/setup.sh"',
     "Enter",

@@ -15,7 +15,6 @@ mkdir -p "$out"
 cat >"$out/setup.sh" <<EOF
 rm -rf "$out/home" && mkdir -p "$out/home/cooked" && cp "$here/portfolio.json" "$out/home/cooked/cooked.json"
 export XDG_CONFIG_HOME="$out/home" COLORTERM=truecolor PATH="$out:\$PATH"
-alias cooked='cooked --theme dark'
 PS1='\[\e[38;2;224;164;58m\]❯\[\e[0m\] '
 clear
 EOF
